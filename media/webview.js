@@ -192,6 +192,41 @@
     if (searchInput) searchInput.value = graphState.searchText || '';
   }
 
+  function populateMetricFilterOptions() {
+    const metricSelect = document.getElementById('metricFilterName');
+    if (!metricSelect) {
+      return;
+    }
+
+    const metrics = new Set();
+    if (graphSnapshot?.nodes) {
+      for (const node of graphSnapshot.nodes) {
+        for (const metricName of Object.keys(node.metrics || {})) {
+          metrics.add(metricName);
+        }
+      }
+    }
+
+    const currentSelection = graphState.minMetricName || '';
+    metricSelect.innerHTML = '<option value="">All metrics</option>';
+
+    Array.from(metrics)
+      .sort((a, b) => a.localeCompare(b))
+      .forEach((metricName) => {
+        const option = document.createElement('option');
+        option.value = metricName;
+        option.textContent = metricName;
+        metricSelect.appendChild(option);
+      });
+
+    metricSelect.value = currentSelection;
+
+    if (currentSelection && !Array.from(metrics).includes(currentSelection)) {
+      graphState.minMetricName = '';
+      metricSelect.value = '';
+    }
+  }
+
   function applyGraphTransform() {
     const root = document.getElementById('graphRoot');
     if (!root) {
@@ -215,7 +250,7 @@
     const metricValue = Number.isFinite(graphState.minMetricValue) ? graphState.minMetricValue : 0;
     const searchText = (graphState.searchText || '').toLowerCase();
 
-    const visibleNodes = new Map();
+    const candidateNodes = new Map();
     for (const node of graphSnapshot.nodes) {
       const textMatch = !searchText
         || (node.label || '').toLowerCase().includes(searchText)
@@ -232,12 +267,12 @@
         }
       }
 
-      visibleNodes.set(node.id, node);
+      candidateNodes.set(node.id, node);
     }
 
     const visibleEdges = graphSnapshot.edges.filter((edge) => {
       const typeMatch = relationTypeSet.size === 0 ? true : relationTypeSet.has(edge.relationType);
-      return typeMatch && visibleNodes.has(edge.source) && visibleNodes.has(edge.target);
+      return typeMatch && candidateNodes.has(edge.source) && candidateNodes.has(edge.target);
     });
 
     const edgeNodeIds = new Set();
@@ -246,15 +281,14 @@
       edgeNodeIds.add(edge.target);
     }
 
-    const filteredNodes = Array.from(visibleNodes.values()).filter((node) => {
-      if (!searchText && !metricName) {
-        return true;
-      }
-      return edgeNodeIds.has(node.id) || searchText.length > 0;
-    });
+    const filteredNodes = Array.from(candidateNodes.values()).filter((node) => edgeNodeIds.has(node.id));
+
+    // If the filter set leaves the graph empty because no edges match, keep the
+    // matching candidate nodes so the user can still see the filtered result.
+    const finalNodes = filteredNodes.length > 0 ? filteredNodes : Array.from(candidateNodes.values());
 
     return {
-      nodes: filteredNodes,
+      nodes: finalNodes,
       edges: visibleEdges
     };
   }
@@ -446,8 +480,60 @@
     graphState.zoom = 1;
     graphState.panX = 0;
     graphState.panY = 0;
-    applyGraphTransform();
+
+    const viewport = document.getElementById('graphViewport');
+    const svg = document.getElementById('graphSvg');
+    if (!viewport || !svg || !graphSnapshot) {
+      applyGraphTransform();
+      persistGraphViewState();
+      return;
+    }
+
+    const filteredGraph = getFilteredGraph();
+    if (filteredGraph.nodes.length === 0) {
+      applyGraphTransform();
+      persistGraphViewState();
+      return;
+    }
+
+    const width = viewport.clientWidth || 600;
+    const height = viewport.clientHeight || 370;
+    const positions = computeNodePositions(filteredGraph.nodes, width, height);
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+
+    for (const node of filteredGraph.nodes) {
+      const pos = positions.get(node.id);
+      if (!pos) {
+        continue;
+      }
+
+      const radius = Math.max(6, Math.min(20, 6 + ((node.inDegree + node.outDegree) * 0.8)));
+      minX = Math.min(minX, pos.x - radius);
+      minY = Math.min(minY, pos.y - radius);
+      maxX = Math.max(maxX, pos.x + radius);
+      maxY = Math.max(maxY, pos.y + radius);
+    }
+
+    const contentWidth = Math.max(1, maxX - minX);
+    const contentHeight = Math.max(1, maxY - minY);
+    const padding = 48;
+    const scaleX = (width - padding * 2) / contentWidth;
+    const scaleY = (height - padding * 2) / contentHeight;
+    const fitZoom = Math.max(GRAPH_MIN_ZOOM, Math.min(GRAPH_MAX_ZOOM, Math.min(scaleX, scaleY)));
+
+    const centeredX = width / 2 - ((minX + maxX) / 2) * fitZoom;
+    const centeredY = height / 2 - ((minY + maxY) / 2) * fitZoom;
+
+    graphState.zoom = fitZoom;
+    graphState.panX = centeredX;
+    graphState.panY = centeredY;
+
     persistGraphViewState();
+    renderGraph();
   }
 
   function openSelectedGraphNodeFile() {
@@ -591,6 +677,8 @@
       }
       case 'workspaceGraphLoaded':
         graphSnapshot = msg.snapshot;
+        populateMetricFilterOptions();
+        applyControlsFromGraphState();
         renderGraph();
         break;
       case 'workspaceGraphLoadFailed':

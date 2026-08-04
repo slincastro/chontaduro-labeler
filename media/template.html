@@ -52,7 +52,9 @@
         </div>
 
         <label class="graph-filter-label" for="metricFilterName">Metric Name</label>
-        <input id="metricFilterName" class="graph-input" type="text" placeholder="e.g. cognitiveComplexityPython" oninput="applyGraphFilters()" />
+        <select id="metricFilterName" class="graph-input" onchange="applyGraphFilters()">
+          <option value="">All metrics</option>
+        </select>
 
         <label class="graph-filter-label" for="metricFilterValue">Min Metric Value</label>
         <input id="metricFilterValue" class="graph-input" type="number" min="0" step="1" value="0" oninput="applyGraphFilters()" />
