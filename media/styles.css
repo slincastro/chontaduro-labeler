@@ -149,6 +149,54 @@
   word-break:break-word;
 }
 
+.workspace-summary-card{
+  border:1px solid #d9d9d9;
+  border-radius:8px;
+  background:#fbfbfb;
+  padding:10px;
+  margin-bottom:10px;
+}
+
+.workspace-summary-header{
+  font-size:.85em;
+  font-weight:700;
+  color:#4a4a4a;
+  margin-bottom:4px;
+}
+
+.workspace-summary-text{
+  font-size:.85em;
+  color:#555;
+}
+
+.workspace-summary-types{
+  margin-top:8px;
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+}
+
+.workspace-summary-chip{
+  display:inline-flex;
+  align-items:center;
+  border:1px solid #d5d5d5;
+  border-radius:999px;
+  padding:2px 8px;
+  font-size:.78em;
+  background:#fff;
+  color:#444;
+}
+
+.workspace-summary-chip-muted{
+  background:#f2f2f2;
+  color:#666;
+}
+
+.workspace-summary-empty{
+  font-size:.8em;
+  color:#777;
+}
+
 .tab-nav{
   display:flex;
   gap:8px;

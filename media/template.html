@@ -10,16 +10,6 @@
 </head>
 
 <body style="font-family: sans-serif; padding: 1em;">
-  <div class="language-info">
-    <div class="header-container">
-      <div id="languageInfoContainer" class="language-circle">
-        <i  id="languageIconElement" class="language-icon"></i>
-        <div id="languageNameElement" class="language-name"></div>
-      </div>
-      <div id="fileNameElement" class="file-name">{{title}}</div>
-    </div>
-  </div>
-
   <div style="margin-top: 1em; display: flex; align-items: center; flex-wrap: wrap; gap: 10px;">
     <button id="analyzeWorkspaceBtn" class="workspace-action-btn" onclick="analyzeWorkspace()">
       Analyze Workspace
@@ -30,6 +20,12 @@
   </div>
 
   <div id="workspaceAnalysisStatus" class="workspace-analysis-status"></div>
+
+  <section class="workspace-summary-card" id="workspaceSummaryCard">
+    <div class="workspace-summary-header">Workspace Summary</div>
+    <div id="workspaceSummaryText" class="workspace-summary-text">Loading workspace summary...</div>
+    <div id="workspaceSummaryTypes" class="workspace-summary-types"></div>
+  </section>
 
   <div class="tab-nav">
     <button id="tabMetricsBtn" class="tab-btn active" onclick="switchMainTab('metrics')">Metrics</button>

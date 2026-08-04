@@ -478,11 +478,41 @@ export class PythonRelationExtractor {
       return candidates;
     }
 
-    const modulePath = path.join(workspaceRoot, ...moduleName.split('.'));
-    candidates.push(`${modulePath}.py`);
-    candidates.push(path.join(modulePath, '__init__.py'));
+    const moduleSegments = moduleName.split('.').filter(Boolean);
+    const sourceRoots = this.buildAbsoluteImportRoots(sourceFilePath, workspaceRoot);
 
-    return candidates;
+    for (const root of sourceRoots) {
+      const modulePath = path.join(root, ...moduleSegments);
+      candidates.push(`${modulePath}.py`);
+      candidates.push(path.join(modulePath, '__init__.py'));
+    }
+
+    return Array.from(new Set(candidates));
+  }
+
+  private buildAbsoluteImportRoots(sourceFilePath: string, workspaceRoot: string): string[] {
+    const roots = new Set<string>();
+    roots.add(workspaceRoot);
+
+    // Common Python source roots.
+    roots.add(path.join(workspaceRoot, 'src'));
+    roots.add(path.join(workspaceRoot, 'python'));
+
+    // Also try every ancestor from source file directory up to workspace root,
+    // so imports like "from app..." resolve when code lives under src/app/...
+    // or other nested package roots.
+    let current = path.dirname(sourceFilePath);
+    const normalizedWorkspace = path.resolve(workspaceRoot);
+    while (current.startsWith(normalizedWorkspace)) {
+      roots.add(current);
+      const parent = path.dirname(current);
+      if (parent === current) {
+        break;
+      }
+      current = parent;
+    }
+
+    return Array.from(roots);
   }
 
   private toFileId(filePath: string, workspaceRoot: string): string {

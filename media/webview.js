@@ -10,6 +10,7 @@
   const GRAPH_MIN_ZOOM = 0.25;
   const GRAPH_MAX_ZOOM = 3;
   let graphSnapshot = null;
+  let workspacePythonFiles = 0;
   let graphStateLoaded = false;
   let graphState = {
     activeTab: 'metrics',
@@ -105,6 +106,44 @@
     const status = document.getElementById('graphStatus');
     if (status) {
       status.textContent = text;
+    }
+  }
+
+  function updateWorkspaceSummary(summary) {
+    const summaryText = document.getElementById('workspaceSummaryText');
+    const summaryTypes = document.getElementById('workspaceSummaryTypes');
+    if (!summaryText || !summaryTypes) {
+      return;
+    }
+
+    const totalFiles = Number(summary?.totalFiles || 0);
+    const totalTypes = Number(summary?.totalTypes || 0);
+    const typeList = Array.isArray(summary?.byType) ? summary.byType : [];
+    const pyEntry = typeList.find((item) => String(item.type || '').toLowerCase() === 'py');
+    const pyFiles = Number(pyEntry?.count || 0);
+    workspacePythonFiles = pyFiles;
+
+    summaryText.textContent = `Python files: ${pyFiles} | Total files: ${totalFiles} | File types: ${totalTypes}`;
+
+    const topTypes = typeList.slice(0, 8);
+    summaryTypes.innerHTML = topTypes.length > 0
+      ? topTypes.map((item) => {
+        const rawType = String(item.type || 'unknown');
+        const normalizedType = rawType === 'no_ext' ? 'without extension' : rawType;
+        const safeType = escapeHtml(normalizedType);
+        const count = Number(item.count || 0);
+        const safeCount = escapeHtml(count);
+        const noun = count === 1 ? 'file' : 'files';
+        return `<span class="workspace-summary-chip">${safeCount} ${safeType} ${noun}</span>`;
+      }).join('')
+      : '<span class="workspace-summary-empty">No files detected.</span>';
+
+    if (typeList.length > topTypes.length) {
+      const remaining = typeList.length - topTypes.length;
+      summaryTypes.insertAdjacentHTML(
+        'beforeend',
+        `<span class="workspace-summary-chip workspace-summary-chip-muted">+${remaining} more types</span>`
+      );
     }
   }
 
@@ -275,17 +314,7 @@
       return typeMatch && candidateNodes.has(edge.source) && candidateNodes.has(edge.target);
     });
 
-    const edgeNodeIds = new Set();
-    for (const edge of visibleEdges) {
-      edgeNodeIds.add(edge.source);
-      edgeNodeIds.add(edge.target);
-    }
-
-    const filteredNodes = Array.from(candidateNodes.values()).filter((node) => edgeNodeIds.has(node.id));
-
-    // If the filter set leaves the graph empty because no edges match, keep the
-    // matching candidate nodes so the user can still see the filtered result.
-    const finalNodes = filteredNodes.length > 0 ? filteredNodes : Array.from(candidateNodes.values());
+    const finalNodes = Array.from(candidateNodes.values());
 
     return {
       nodes: finalNodes,
@@ -456,7 +485,9 @@
       showNodeDetails(selectedNode, filteredGraph);
     }
 
-    updateGraphStatus(`Nodes: ${filteredGraph.nodes.length} | Edges: ${filteredGraph.edges.length}`);
+    const totalPythonNodes = graphSnapshot?.nodes?.length || 0;
+    const pythonFilesHint = workspacePythonFiles > 0 ? ` | Python files: ${workspacePythonFiles}` : '';
+    updateGraphStatus(`Nodes: ${filteredGraph.nodes.length}/${totalPythonNodes} | Edges: ${filteredGraph.edges.length}${pythonFilesHint}`);
     persistGraphViewState();
   }
 
@@ -675,6 +706,9 @@
         }
         break;
       }
+      case 'workspaceFileSummary':
+        updateWorkspaceSummary(msg.summary || {});
+        break;
       case 'workspaceGraphLoaded':
         graphSnapshot = msg.snapshot;
         populateMetricFilterOptions();
@@ -706,6 +740,7 @@
   /* ╭────────── Inicialización ──────────╮ */
   setLanguageInfo('Loading...', 'fas fa-code', '#808080');
   updateWorkspaceAnalysisStatus('Workspace analysis idle.', false);
+  updateWorkspaceSummary({ totalFiles: 0, totalTypes: 0, byType: [] });
   updateGraphStatus('Load a graph snapshot to start exploring.');
   send('loadGraphViewState');
   setTimeout(() => send('webviewReady'), 100);

@@ -11,6 +11,7 @@ export interface ILineCountViewProvider {
   needsRefactoring: boolean;
   currentLanguageInfo?: any;
   postMessageToCurrentWebview(message: any): void;
+  sendWorkspaceFileSummary(): void;
   update(): void;
   navigateFile(direction: 'next' | 'prev'): Promise<void>;
   openCsvFile(): void; // For backward compatibility
@@ -63,6 +64,7 @@ export class WebviewReadyHandler implements MessageHandler {
         color: provider.currentLanguageInfo.color
       });
     }
+    provider.sendWorkspaceFileSummary();
     return true;
   }
 }

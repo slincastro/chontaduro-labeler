@@ -45,6 +45,15 @@ let isLoading = false;
 
 MetricFactory.initializeRegistry();
 
+interface WorkspaceFileSummary {
+  totalFiles: number;
+  totalTypes: number;
+  byType: Array<{
+    type: string;
+    count: number;
+  }>;
+}
+
 export function activate(context: vscode.ExtensionContext) {
   output.appendLine("Activando extensión chontaduro");
   
@@ -258,6 +267,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
     this.loadProjectFiles().then(() => {
       this.update();
+      this.sendWorkspaceFileSummary();
     });
   }
 
@@ -296,6 +306,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
     this.loadProjectFiles().then(() => {
       this.update();
+      this.sendWorkspaceFileSummary();
     });
   }
 
@@ -387,6 +398,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
           icon: languageInfo.icon,
           color: languageInfo.color
         });
+        this.sendWorkspaceFileSummary();
       }, 100); 
     });
   }
@@ -561,6 +573,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
         command: 'workspaceAnalysisCompleted',
         summary
       });
+      this.sendWorkspaceFileSummary();
 
       vscode.window.showInformationMessage(
         `Workspace analysis completed. Files analyzed: ${summary.meta.filesAnalyzed}, skipped: ${summary.meta.filesSkipped}, failed: ${summary.meta.filesFailed}`
@@ -684,6 +697,70 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     } catch (error: any) {
       vscode.window.showErrorMessage(`Failed to open latest run detail report: ${error?.message ?? String(error)}`);
     }
+  }
+
+  public sendWorkspaceFileSummary(): void {
+    const summary = this.buildWorkspaceFileSummary();
+    this.postMessageToAllWebviews({
+      command: 'workspaceFileSummary',
+      summary
+    });
+  }
+
+  private buildWorkspaceFileSummary(): WorkspaceFileSummary {
+    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    if (!workspaceFolder) {
+      return {
+        totalFiles: 0,
+        totalTypes: 0,
+        byType: []
+      };
+    }
+
+    const excludedDirs = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', 'out']);
+    const typeCounter = new Map<string, number>();
+    let totalFiles = 0;
+
+    const walk = (dirPath: string): void => {
+      let entries: fs.Dirent[] = [];
+      try {
+        entries = fs.readdirSync(dirPath, { withFileTypes: true });
+      } catch {
+        return;
+      }
+
+      for (const entry of entries) {
+        const fullPath = path.join(dirPath, entry.name);
+
+        if (entry.isDirectory()) {
+          if (!excludedDirs.has(entry.name)) {
+            walk(fullPath);
+          }
+          continue;
+        }
+
+        if (!entry.isFile()) {
+          continue;
+        }
+
+        totalFiles += 1;
+        const ext = path.extname(entry.name).toLowerCase();
+        const type = ext ? ext.slice(1) : 'no_ext';
+        typeCounter.set(type, (typeCounter.get(type) ?? 0) + 1);
+      }
+    };
+
+    walk(workspaceFolder.uri.fsPath);
+
+    const byType = Array.from(typeCounter.entries())
+      .map(([type, count]) => ({ type, count }))
+      .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+
+    return {
+      totalFiles,
+      totalTypes: byType.length,
+      byType
+    };
   }
   
 }

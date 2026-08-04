@@ -86,4 +86,48 @@ suite('PythonRelationExtractor Test Suite', () => {
       fs.rmSync(workspaceRoot, { recursive: true, force: true });
     }
   });
+
+  test('Should resolve from app.* imports when package root is under src', () => {
+    const extractor = new PythonRelationExtractor();
+    const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'chontaduro-src-root-'));
+
+    try {
+      const serviceDir = path.join(workspaceRoot, 'src', 'app', 'services');
+      const coreDir = path.join(workspaceRoot, 'src', 'app', 'core');
+      fs.mkdirSync(serviceDir, { recursive: true });
+      fs.mkdirSync(coreDir, { recursive: true });
+
+      const sourceFilePath = path.join(serviceDir, 'foo.py');
+      const targetConfigPath = path.join(coreDir, 'config.py');
+      const targetDocTypePath = path.join(serviceDir, 'document_type.py');
+
+      fs.writeFileSync(targetConfigPath, 'class Settings:\n  pass\n', 'utf8');
+      fs.writeFileSync(targetDocTypePath, 'ALLOWED_DOCUMENT_TYPES = []\n', 'utf8');
+
+      const sourceContent = `
+from app.core.config import Settings
+from app.services.document_type import ALLOWED_DOCUMENT_TYPES
+`;
+      fs.writeFileSync(sourceFilePath, sourceContent, 'utf8');
+
+      const sourceFileId = 'src/app/services/foo.py';
+      const relations = extractor.extract(sourceFilePath, sourceFileId, sourceContent, workspaceRoot);
+
+      const workspaceImports = relations.filter(
+        (relation) => relation.relationType === 'IMPORTS' && relation.targetKind === 'workspace'
+      );
+
+      assert.ok(
+        workspaceImports.some((relation) => relation.targetFileId === 'src/app/core/config.py'),
+        'Expected from app.core.config import Settings to resolve to workspace file.'
+      );
+
+      assert.ok(
+        workspaceImports.some((relation) => relation.targetFileId === 'src/app/services/document_type.py'),
+        'Expected from app.services.document_type import ... to resolve to workspace file.'
+      );
+    } finally {
+      fs.rmSync(workspaceRoot, { recursive: true, force: true });
+    }
+  });
 });
