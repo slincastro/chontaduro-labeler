@@ -411,7 +411,7 @@
     return filteredGraph.nodes.find((node) => node.id === graphState.selectedNodeId) || null;
   }
 
-  function renderGraph() {
+  function renderGraph(shouldPersist = true) {
     const svg = document.getElementById('graphSvg');
     if (!svg) {
       return;
@@ -451,7 +451,7 @@
         graphState.selectedNodeId = undefined;
         showEdgeDetails(edge);
         persistGraphViewState();
-        renderGraph();
+        renderGraph(false);
       });
       root.appendChild(line);
     }
@@ -474,7 +474,7 @@
         graphState.selectedEdgeId = undefined;
         showNodeDetails(node, filteredGraph);
         persistGraphViewState();
-        renderGraph();
+        renderGraph(false);
       });
       root.appendChild(circle);
 
@@ -494,7 +494,7 @@
         details.textContent = 'Select a node or edge.';
       }
       persistGraphViewState();
-      renderGraph();
+      renderGraph(false);
     }, { once: true });
 
     applyGraphTransform();
@@ -507,7 +507,9 @@
     const totalPythonNodes = graphSnapshot?.nodes?.length || 0;
     const pythonFilesHint = workspacePythonFiles > 0 ? ` | Python files: ${workspacePythonFiles}` : '';
     updateGraphStatus(`Nodes: ${filteredGraph.nodes.length}/${totalPythonNodes} | Edges: ${filteredGraph.edges.length}${pythonFilesHint}`);
-    persistGraphViewState();
+    if (shouldPersist) {
+      persistGraphViewState();
+    }
   }
 
   function applyGraphFilters() {
@@ -517,7 +519,7 @@
     if (!graphSnapshot) {
       return;
     }
-    renderGraph();
+    renderGraph(false);
   }
 
   function resetGraphFilters() {
@@ -586,7 +588,7 @@
     graphState.panY = centeredY;
 
     persistGraphViewState();
-    renderGraph();
+    renderGraph(false);
   }
 
   function openSelectedGraphNodeFile() {
@@ -735,7 +737,7 @@
         graphSnapshot = msg.snapshot;
         populateMetricFilterOptions();
         applyControlsFromGraphState();
-        renderGraph();
+        renderGraph(false);
         break;
       case 'workspaceGraphLoadFailed':
         graphSnapshot = null;
@@ -758,7 +760,7 @@
         };
         applyControlsFromGraphState();
         if (graphSnapshot && graphState.activeTab === 'graph') {
-          renderGraph();
+          renderGraph(false);
         }
         break;
       }
