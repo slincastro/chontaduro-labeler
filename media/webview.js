@@ -109,6 +109,91 @@
     }
   }
 
+  function renderGraphCharts(filteredGraph) {
+    const section = document.getElementById('graphChartsSection');
+    const body = document.getElementById('graphChartsBody');
+    const hint = document.getElementById('graphChartsHint');
+    if (!section || !body || !hint) {
+      return;
+    }
+
+    if (graphState.minMetricName) {
+      section.style.display = 'none';
+      body.innerHTML = '';
+      hint.textContent = 'Bar charts are shown when all metrics are selected.';
+      return;
+    }
+
+    section.style.display = 'block';
+
+    const metricSeries = new Map();
+    for (const node of filteredGraph.nodes || []) {
+      for (const [metricName, rawValue] of Object.entries(node.metrics || {})) {
+        const numericValue = Number(rawValue);
+        if (!Number.isFinite(numericValue)) {
+          continue;
+        }
+
+        const current = metricSeries.get(metricName) || [];
+        current.push({
+          fileLabel: node.label || node.id,
+          value: numericValue
+        });
+        metricSeries.set(metricName, current);
+      }
+    }
+
+    const metrics = Array.from(metricSeries.entries())
+      .map(([name, items]) => {
+        const sortedItems = items
+          .filter((item) => item.value > 0)
+          .sort((a, b) => b.value - a.value || a.fileLabel.localeCompare(b.fileLabel))
+          .slice(0, 8);
+
+        return {
+          name,
+          items: sortedItems,
+          max: sortedItems.length > 0 ? Math.max(...sortedItems.map((item) => item.value)) : 0
+        };
+      })
+      .filter((metric) => metric.items.length > 0)
+      .sort((a, b) => b.max - a.max || a.name.localeCompare(b.name));
+
+    if (metrics.length === 0) {
+      body.innerHTML = '<div class="graph-chart-empty">No metric data is available for the current graph selection.</div>';
+      hint.textContent = 'No bars available for the current selection.';
+      return;
+    }
+
+    body.innerHTML = metrics.map((metric) => {
+      const metricMax = Math.max(metric.max, 1);
+      return `
+        <section class="graph-metric-chart">
+          <div class="graph-metric-chart-header">
+            <span class="graph-bar-label">${escapeHtml(metric.name)}</span>
+            <span class="graph-bar-value">x = value | y = file</span>
+          </div>
+          <div class="graph-metric-chart-body">
+            ${metric.items.map((item) => {
+              const widthPercent = Math.max(2, Math.round((item.value / metricMax) * 100));
+              return `
+                <div class="graph-file-bar-row">
+                  <div class="graph-file-bar-name" title="${escapeHtml(item.fileLabel)}">${escapeHtml(item.fileLabel)}</div>
+                  <div class="graph-file-bar-track">
+                    <div class="graph-file-bar-fill" style="width:${widthPercent}%;"></div>
+                    <span class="graph-file-bar-number">${escapeHtml(item.value.toFixed(1))}</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      `;
+    }).join('');
+
+    hint.textContent = `${metrics.length} metric charts across ${filteredGraph.nodes.length} visible Python nodes.`;
+  }
+
   function updateWorkspaceSummary(summary) {
     const summaryText = document.getElementById('workspaceSummaryText');
     const summaryTypes = document.getElementById('workspaceSummaryTypes');
@@ -507,6 +592,7 @@
     const totalPythonNodes = graphSnapshot?.nodes?.length || 0;
     const pythonFilesHint = workspacePythonFiles > 0 ? ` | Python files: ${workspacePythonFiles}` : '';
     updateGraphStatus(`Nodes: ${filteredGraph.nodes.length}/${totalPythonNodes} | Edges: ${filteredGraph.edges.length}${pythonFilesHint}`);
+    renderGraphCharts(filteredGraph);
     if (shouldPersist) {
       persistGraphViewState();
     }
@@ -742,6 +828,7 @@
       case 'workspaceGraphLoadFailed':
         graphSnapshot = null;
         updateGraphStatus(msg.error || 'Failed to load graph snapshot.');
+        renderGraphCharts({ nodes: [], edges: [] });
         break;
       case 'graphViewStateLoaded': {
         graphState = {

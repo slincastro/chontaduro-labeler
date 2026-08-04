@@ -1,1 +1,0 @@
-cuando todas las metricas esten seleccionadas en el drop down de filters , vamos a mostrar graficos estadisticos debajo de el graph view y el details , empecemos con graficos de barras 
