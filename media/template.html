@@ -21,11 +21,13 @@
 
   <div id="workspaceAnalysisStatus" class="workspace-analysis-status"></div>
 
+  {{#if showWorkspaceSummary}}
   <section class="workspace-summary-card" id="workspaceSummaryCard">
     <div class="workspace-summary-header">Workspace Summary</div>
     <div id="workspaceSummaryText" class="workspace-summary-text">Loading workspace summary...</div>
     <div id="workspaceSummaryTypes" class="workspace-summary-types"></div>
   </section>
+  {{/if}}
 
   {{#if showGraph}}
   <div class="tab-nav">

@@ -13,7 +13,8 @@ export class Webview {
     content: string,
     extensionUri: vscode.Uri,
     webview: vscode.Webview,
-    showGraph: boolean
+    showGraph: boolean,
+    showWorkspaceSummary: boolean
   ): string {
     const templatePath = path.join(extensionUri.fsPath,'media', 'template.html');
     const raw = fs.readFileSync(templatePath, 'utf8');
@@ -28,6 +29,7 @@ export class Webview {
       processedFilesCount,
       content,
       showGraph,
+      showWorkspaceSummary,
       cssUri,
       jsUri,
       nonce: this.nonce()
