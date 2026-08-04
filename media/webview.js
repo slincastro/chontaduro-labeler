@@ -723,7 +723,7 @@
           ? `Run done. analyzed=${summary.filesAnalyzed}, skipped=${summary.filesSkipped}, failed=${summary.filesFailed}, edges=${summary.graphEdgeCount}`
           : 'Workspace analysis completed.';
         updateWorkspaceAnalysisStatus(statusText, false);
-        if (graphState.activeTab === 'graph') {
+        if (document.getElementById('metricFilterName') || graphState.activeTab === 'graph') {
           loadWorkspaceGraph();
         }
         break;
@@ -776,5 +776,6 @@
   updateWorkspaceSummary({ totalFiles: 0, totalTypes: 0, byType: [] });
   updateGraphStatus('Load a graph snapshot to start exploring.');
   send('loadGraphViewState');
+  loadWorkspaceGraph();
   setTimeout(() => send('webviewReady'), 100);
 })();
