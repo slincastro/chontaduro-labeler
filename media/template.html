@@ -29,6 +29,33 @@
   </section>
   {{/if}}
 
+  {{#unless showGraph}}
+  <section class="workspace-summary-card" id="graphFiltersCard">
+    <div class="workspace-summary-header">Graph Filters</div>
+
+    <label class="graph-filter-label">Relation Type</label>
+    <div class="graph-filter-group">
+      <label><input type="checkbox" id="filterImports" checked onchange="applyGraphFilters()" /> IMPORTS</label>
+      <label><input type="checkbox" id="filterExtends" checked onchange="applyGraphFilters()" /> EXTENDS</label>
+    </div>
+
+    <label class="graph-filter-label" for="metricFilterName">Metric Name</label>
+    <select id="metricFilterName" class="graph-input" onchange="applyGraphFilters()">
+      <option value="">All metrics</option>
+    </select>
+
+    <label class="graph-filter-label" for="metricFilterValue">Min Metric Value</label>
+    <input id="metricFilterValue" class="graph-input" type="number" min="0" step="1" value="0" oninput="applyGraphFilters()" />
+
+    <label class="graph-filter-label" for="graphSearchInput">Search</label>
+    <input id="graphSearchInput" class="graph-input" type="text" placeholder="file name or path" oninput="applyGraphFilters()" />
+
+    <div class="graph-actions">
+      <button class="graph-btn" onclick="resetGraphFilters()">Reset Filters</button>
+    </div>
+  </section>
+  {{/unless}}
+
   {{#if showGraph}}
   <div class="tab-nav">
     <button id="tabMetricsBtn" class="tab-btn active" onclick="switchMainTab('metrics')">Metrics</button>
@@ -43,32 +70,6 @@
   {{#if showGraph}}
   <section id="graphTab" class="main-tab">
     <div class="graph-layout">
-      <aside class="graph-sidebar">
-        <h4>Filters</h4>
-
-        <label class="graph-filter-label">Relation Type</label>
-        <div class="graph-filter-group">
-          <label><input type="checkbox" id="filterImports" checked onchange="applyGraphFilters()" /> IMPORTS</label>
-          <label><input type="checkbox" id="filterExtends" checked onchange="applyGraphFilters()" /> EXTENDS</label>
-        </div>
-
-        <label class="graph-filter-label" for="metricFilterName">Metric Name</label>
-        <select id="metricFilterName" class="graph-input" onchange="applyGraphFilters()">
-          <option value="">All metrics</option>
-        </select>
-
-        <label class="graph-filter-label" for="metricFilterValue">Min Metric Value</label>
-        <input id="metricFilterValue" class="graph-input" type="number" min="0" step="1" value="0" oninput="applyGraphFilters()" />
-
-        <label class="graph-filter-label" for="graphSearchInput">Search</label>
-        <input id="graphSearchInput" class="graph-input" type="text" placeholder="file name or path" oninput="applyGraphFilters()" />
-
-        <div class="graph-actions">
-          <button class="graph-btn" onclick="fitGraphToScreen()">Fit</button>
-          <button class="graph-btn" onclick="resetGraphFilters()">Reset Filters</button>
-        </div>
-      </aside>
-
       <div class="graph-canvas-wrapper">
         <div id="graphStatus" class="graph-status">Load a graph snapshot to start exploring.</div>
         <div id="graphViewport" class="graph-viewport">

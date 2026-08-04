@@ -199,21 +199,40 @@
   }
 
   function getActiveRelationTypes() {
+    const importsControl = document.getElementById('filterImports');
+    const extendsControl = document.getElementById('filterExtends');
+    if (!importsControl && !extendsControl) {
+      return null;
+    }
+
     const relationTypes = [];
-    if (document.getElementById('filterImports')?.checked) {
+    if (importsControl?.checked) {
       relationTypes.push('IMPORTS');
     }
-    if (document.getElementById('filterExtends')?.checked) {
+    if (extendsControl?.checked) {
       relationTypes.push('EXTENDS');
     }
     return relationTypes;
   }
 
   function updateGraphStateFromControls() {
-    graphState.relationTypes = getActiveRelationTypes();
-    graphState.minMetricName = (document.getElementById('metricFilterName')?.value || '').trim();
-    graphState.minMetricValue = Number(document.getElementById('metricFilterValue')?.value || 0);
-    graphState.searchText = (document.getElementById('graphSearchInput')?.value || '').trim().toLowerCase();
+    const relationTypes = getActiveRelationTypes();
+    const metricNameEl = document.getElementById('metricFilterName');
+    const metricValueEl = document.getElementById('metricFilterValue');
+    const searchEl = document.getElementById('graphSearchInput');
+
+    if (relationTypes) {
+      graphState.relationTypes = relationTypes;
+    }
+    if (metricNameEl) {
+      graphState.minMetricName = (metricNameEl.value || '').trim();
+    }
+    if (metricValueEl) {
+      graphState.minMetricValue = Number(metricValueEl.value || 0);
+    }
+    if (searchEl) {
+      graphState.searchText = (searchEl.value || '').trim().toLowerCase();
+    }
   }
 
   function applyControlsFromGraphState() {
@@ -492,6 +511,9 @@
   }
 
   function applyGraphFilters() {
+    updateGraphStateFromControls();
+    persistGraphViewState();
+
     if (!graphSnapshot) {
       return;
     }
@@ -727,6 +749,17 @@
         graphStateLoaded = true;
         applyControlsFromGraphState();
         switchMainTab(graphState.activeTab || 'metrics');
+        break;
+      }
+      case 'graphViewStateSynced': {
+        graphState = {
+          ...graphState,
+          ...(msg.state || {})
+        };
+        applyControlsFromGraphState();
+        if (graphSnapshot && graphState.activeTab === 'graph') {
+          renderGraph();
+        }
         break;
       }
       case 'graphNodeOpenResult':

@@ -228,7 +228,7 @@
 
 .graph-layout{
   display:grid;
-  grid-template-columns: 220px 1fr 260px;
+  grid-template-columns: minmax(0, 1fr) 180px;
   gap:10px;
   min-height:430px;
 }
@@ -244,6 +244,16 @@
 .graph-sidebar h4,
 .graph-details h4{
   margin:0 0 8px 0;
+}
+
+.graph-details{
+  padding:8px;
+  font-size:.82em;
+  overflow:auto;
+}
+
+.graph-details #graphDetailsBody{
+  word-break:break-word;
 }
 
 .graph-filter-label{
@@ -293,6 +303,7 @@
   display:flex;
   flex-direction:column;
   min-height:430px;
+  min-width:0;
 }
 
 .graph-status{
@@ -360,6 +371,10 @@
 @media (max-width: 1000px) {
   .graph-layout{
     grid-template-columns:1fr;
+  }
+
+  .graph-details{
+    min-height:120px;
   }
 }
 

@@ -651,6 +651,10 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
   public async saveGraphViewState(state: GraphViewState): Promise<void> {
     await this.graphViewStateStorage.save(state);
+    this.postMessageToAllWebviews({
+      command: 'graphViewStateSynced',
+      state
+    });
   }
 
   public async loadGraphViewState(): Promise<void> {
