@@ -157,7 +157,8 @@
         };
       })
       .filter((metric) => metric.items.length > 0)
-      .sort((a, b) => b.max - a.max || a.name.localeCompare(b.name));
+      .sort((a, b) => b.max - a.max || a.name.localeCompare(b.name))
+      .slice(0, 12);
 
     if (metrics.length === 0) {
       body.innerHTML = '<div class="graph-chart-empty">No metric data is available for the current graph selection.</div>';
