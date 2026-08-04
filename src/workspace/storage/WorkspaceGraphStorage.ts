@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { WorkspaceFileResult, WorkspaceGraphSnapshot, WorkspaceRunMeta } from '../types';
+import { WorkspaceFileResult, WorkspaceGraphSnapshot, WorkspaceRunDetailReport, WorkspaceRunMeta } from '../types';
 
 interface WorkspaceGraphIndex {
   schemaVersion: number;
@@ -61,6 +61,16 @@ export class WorkspaceGraphStorage {
       graphPath: this.graphPath,
       graphIndexPath: this.graphIndexPath
     };
+  }
+
+  public writeRunDetailReport(report: WorkspaceRunDetailReport): string {
+    const reportPath = this.getRunDetailPath(report.runId);
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
+    return reportPath;
+  }
+
+  public getRunDetailPath(runId: string): string {
+    return path.join(this.metricsDir, `workspace-run-detail-${runId}.json`);
   }
 
   private readGraphIndex(): WorkspaceGraphIndex {

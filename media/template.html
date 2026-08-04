@@ -21,10 +21,6 @@
   </div>
 
   <div style="margin-top: 1em; display: flex; align-items: center; flex-wrap: wrap; gap: 10px;">
-    <div>
-      <input type="checkbox" id="refactoringCheckbox" onchange="toggleRefactoring(this.checked)" />
-      <label for="refactoringCheckbox" style="margin-left: .5em;">Debe refactorizarse</label>
-    </div>
     <button id="analyzeWorkspaceBtn" class="workspace-action-btn" onclick="analyzeWorkspace()">
       Analyze Workspace
     </button>
@@ -34,14 +30,63 @@
   </div>
 
   <div id="workspaceAnalysisStatus" class="workspace-analysis-status"></div>
-  <div id="workspaceGraphPreview" class="workspace-graph-preview"></div>
 
-  {{{content}}}
+  <div class="tab-nav">
+    <button id="tabMetricsBtn" class="tab-btn active" onclick="switchMainTab('metrics')">Metrics</button>
+    <button id="tabGraphBtn" class="tab-btn" onclick="switchMainTab('graph')">Graph</button>
+  </div>
+
+  <section id="metricsTab" class="main-tab active">
+    {{{content}}}
+  </section>
+
+  <section id="graphTab" class="main-tab">
+    <div class="graph-layout">
+      <aside class="graph-sidebar">
+        <h4>Filters</h4>
+
+        <label class="graph-filter-label">Relation Type</label>
+        <div class="graph-filter-group">
+          <label><input type="checkbox" id="filterImports" checked onchange="applyGraphFilters()" /> IMPORTS</label>
+          <label><input type="checkbox" id="filterExtends" checked onchange="applyGraphFilters()" /> EXTENDS</label>
+        </div>
+
+        <label class="graph-filter-label" for="metricFilterName">Metric Name</label>
+        <input id="metricFilterName" class="graph-input" type="text" placeholder="e.g. cognitiveComplexityPython" oninput="applyGraphFilters()" />
+
+        <label class="graph-filter-label" for="metricFilterValue">Min Metric Value</label>
+        <input id="metricFilterValue" class="graph-input" type="number" min="0" step="1" value="0" oninput="applyGraphFilters()" />
+
+        <label class="graph-filter-label" for="graphSearchInput">Search</label>
+        <input id="graphSearchInput" class="graph-input" type="text" placeholder="file name or path" oninput="applyGraphFilters()" />
+
+        <div class="graph-actions">
+          <button class="graph-btn" onclick="fitGraphToScreen()">Fit</button>
+          <button class="graph-btn" onclick="resetGraphFilters()">Reset Filters</button>
+        </div>
+      </aside>
+
+      <div class="graph-canvas-wrapper">
+        <div id="graphStatus" class="graph-status">Load a graph snapshot to start exploring.</div>
+        <div id="graphViewport" class="graph-viewport">
+          <svg id="graphSvg" class="graph-svg"></svg>
+        </div>
+      </div>
+
+      <aside class="graph-details" id="graphDetails">
+        <h4>Details</h4>
+        <div id="graphDetailsBody">Select a node or edge.</div>
+      </aside>
+    </div>
+  </section>
 
   <div style="padding: 4px; border-radius: 2px; margin-bottom: 5px; display: flex; align-items: center;">
     <strong>Archivos procesados:</strong>&nbsp;{{processedFilesCount}}
     <button onclick="openCsvFile()" class="csv-btn" title="Abrir CSV">
       <i class="fas fa-file-csv"></i><span>Abrir&nbsp;CSV</span>
+    </button>
+    <button onclick="openRunDetailReport()" class="csv-btn" title="Abrir detalle del ultimo run">
+      <i class="fas fa-file-alt"></i><span>Detalle&nbsp;Run</span>
     </button>
   </div>
 

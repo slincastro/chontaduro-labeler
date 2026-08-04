@@ -18,6 +18,11 @@ export interface ILineCountViewProvider {
   saveSettings(settings: { apiKey: string, model: string }): void;
   analyzeWorkspace(): Promise<void>;
   cancelWorkspaceAnalysis(): void;
+  openLatestRunDetailReport(): Promise<void>;
+  loadWorkspaceGraph(): Promise<void>;
+  openGraphNodeFile(filePath: string): Promise<void>;
+  saveGraphViewState(state: any): Promise<void>;
+  loadGraphViewState(): Promise<void>;
   highlightDuplicatedCode(document: vscode.TextDocument, duplicatedBlocks: { startLine: number, endLine: number, blockId?: string }[]): void;
   highlightLoops(document: vscode.TextDocument, loopBlocks: { startLine: number, endLine: number, loopType: string }[]): void;
   highlightMethods(document: vscode.TextDocument, methodBlocks: { startLine: number, endLine: number, size: number, name?: string }[]): void;
@@ -108,6 +113,59 @@ export class AnalyzeWorkspaceHandler implements MessageHandler {
 export class CancelWorkspaceAnalysisHandler implements MessageHandler {
   handle(message: any, provider: ILineCountViewProvider): boolean {
     provider.cancelWorkspaceAnalysis();
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'openRunDetailReport' message
+ */
+export class OpenRunDetailReportHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.openLatestRunDetailReport();
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'loadWorkspaceGraph' message
+ */
+export class LoadWorkspaceGraphHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.loadWorkspaceGraph();
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'openGraphNodeFile' message
+ */
+export class OpenGraphNodeFileHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    if (message?.filePath) {
+      provider.openGraphNodeFile(message.filePath);
+      return true;
+    }
+    return false;
+  }
+}
+
+/**
+ * Handler for the 'saveGraphViewState' message
+ */
+export class SaveGraphViewStateHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.saveGraphViewState(message?.state ?? {});
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'loadGraphViewState' message
+ */
+export class LoadGraphViewStateHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.loadGraphViewState();
     return true;
   }
 }

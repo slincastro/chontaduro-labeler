@@ -9,6 +9,8 @@ import { NavigationManager } from './navigation/NavigationManager';
 import { MetricsRenderer } from './metrics/renderization/MetricsRenderer';
 import { MessageHandlerRegistry } from './webview/MessageHandlerRegistry';
 import { WorkspaceAnalysisManager } from './workspace/WorkspaceAnalysisManager';
+import { GraphQueryService } from './workspace/graph/GraphQueryService';
+import { GraphViewStateStorage, GraphViewState } from './workspace/storage/GraphViewStateStorage';
 import { 
   ILineCountViewProvider,
   NavigateHandler,
@@ -19,6 +21,11 @@ import {
   SaveSettingsHandler,
   AnalyzeWorkspaceHandler,
   CancelWorkspaceAnalysisHandler,
+  OpenRunDetailReportHandler,
+  LoadWorkspaceGraphHandler,
+  OpenGraphNodeFileHandler,
+  SaveGraphViewStateHandler,
+  LoadGraphViewStateHandler,
   StartOpenAIRequestHandler,
   EndOpenAIRequestHandler,
   HighlightDuplicatedCodeHandler,
@@ -50,7 +57,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   statusBarItem.text = "$(symbol-misc)";
   
-  const provider = new LineCountViewProvider(context.extensionUri);
+  const provider = new LineCountViewProvider(context.extensionUri, context);
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider('lineCounterView', provider)
@@ -160,15 +167,20 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   public metricsRenderer: MetricsRenderer;
   public currentLanguageInfo?: LanguageInfo;
   private workspaceAnalysisManager: WorkspaceAnalysisManager;
+  private graphViewStateStorage: GraphViewStateStorage;
   private workspaceAnalysisCancellation?: vscode.CancellationTokenSource;
   private workspaceAnalysisRunning = false;
 
-  constructor(private readonly _extensionUri: vscode.Uri) {
+  constructor(
+    private readonly _extensionUri: vscode.Uri,
+    private readonly extensionContext: vscode.ExtensionContext
+  ) {
     const defaultMetrics = MetricFactory.getCommonMetrics();
     this.navigationManager = new NavigationManager(this._extensionUri, output);
     this.jsonlManager = new MetricsJSONLManager(defaultMetrics, output);
     this.metricsRenderer = new MetricsRenderer(this._extensionUri, output);
     this.workspaceAnalysisManager = new WorkspaceAnalysisManager(output);
+    this.graphViewStateStorage = new GraphViewStateStorage(this.extensionContext.workspaceState);
   }
 
   public get hasView(): boolean {
@@ -186,6 +198,11 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     this.messageHandlerRegistry.registerHandler('saveSettings', new SaveSettingsHandler());
     this.messageHandlerRegistry.registerHandler('analyzeWorkspace', new AnalyzeWorkspaceHandler());
     this.messageHandlerRegistry.registerHandler('cancelWorkspaceAnalysis', new CancelWorkspaceAnalysisHandler());
+    this.messageHandlerRegistry.registerHandler('openRunDetailReport', new OpenRunDetailReportHandler());
+    this.messageHandlerRegistry.registerHandler('loadWorkspaceGraph', new LoadWorkspaceGraphHandler());
+    this.messageHandlerRegistry.registerHandler('openGraphNodeFile', new OpenGraphNodeFileHandler());
+    this.messageHandlerRegistry.registerHandler('saveGraphViewState', new SaveGraphViewStateHandler());
+    this.messageHandlerRegistry.registerHandler('loadGraphViewState', new LoadGraphViewStateHandler());
     this.messageHandlerRegistry.registerHandler('startOpenAIRequest', new StartOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('endOpenAIRequest', new EndOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('highlightDuplicatedCode', new HighlightDuplicatedCodeHandler());
@@ -227,11 +244,18 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   }
 
   public update() {
-    if (!this._view || !this.navigationManager.hasFiles) return;
+    if (!this._view) {
+      return;
+    }
     
     this.metricsRenderer.clearHighlights();
 
-    const uri = this.navigationManager.currentFile!;
+    const activeUri = vscode.window.activeTextEditor?.document.uri;
+    const uri = activeUri ?? this.navigationManager.currentFile;
+    if (!uri) {
+      return;
+    }
+
     vscode.workspace.openTextDocument(uri).then(document => {
       const fileName = uri.fsPath.split('/').pop() || 'Archivo';
       
@@ -474,6 +498,105 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
   public cancelWorkspaceAnalysis(): void {
     this.workspaceAnalysisCancellation?.cancel();
+  }
+
+  public async loadWorkspaceGraph(): Promise<void> {
+    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    if (!workspaceFolder || !this._view) {
+      return;
+    }
+
+    try {
+      const graphQueryService = new GraphQueryService(workspaceFolder.uri.fsPath);
+      const snapshot = graphQueryService.loadLatestSnapshot();
+      this._view.webview.postMessage({
+        command: 'workspaceGraphLoaded',
+        snapshot
+      });
+      output.appendLine(`graphLoaded runId=${snapshot.runId} nodes=${snapshot.nodes.length} edges=${snapshot.edges.length}`);
+    } catch (error: any) {
+      this._view.webview.postMessage({
+        command: 'workspaceGraphLoadFailed',
+        error: error?.message ?? String(error)
+      });
+      output.appendLine(`graphLoadFailed: ${error?.message ?? String(error)}`);
+    }
+  }
+
+  public async openGraphNodeFile(filePath: string): Promise<void> {
+    if (!this._view) {
+      return;
+    }
+
+    try {
+      const doc = await vscode.workspace.openTextDocument(filePath);
+      await vscode.window.showTextDocument(doc, { preview: false });
+      this._view.webview.postMessage({
+        command: 'graphNodeOpenResult',
+        ok: true
+      });
+      output.appendLine(`nodeOpened path=${filePath}`);
+    } catch (error: any) {
+      this._view.webview.postMessage({
+        command: 'graphNodeOpenResult',
+        ok: false,
+        error: error?.message ?? String(error)
+      });
+    }
+  }
+
+  public async saveGraphViewState(state: GraphViewState): Promise<void> {
+    await this.graphViewStateStorage.save(state);
+  }
+
+  public async loadGraphViewState(): Promise<void> {
+    if (!this._view) {
+      return;
+    }
+
+    const state = this.graphViewStateStorage.load();
+    this._view.webview.postMessage({
+      command: 'graphViewStateLoaded',
+      state
+    });
+  }
+
+  public async openLatestRunDetailReport(): Promise<void> {
+    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    if (!workspaceFolder) {
+      vscode.window.showErrorMessage('No workspace folder found.');
+      return;
+    }
+
+    const metricsDir = path.join(workspaceFolder.uri.fsPath, 'metrics-data');
+    const graphIndexPath = path.join(metricsDir, 'workspace-graph-index.json');
+
+    if (!fs.existsSync(graphIndexPath)) {
+      vscode.window.showWarningMessage('No workspace graph index found yet. Run Analyze Workspace first.');
+      return;
+    }
+
+    try {
+      const raw = fs.readFileSync(graphIndexPath, 'utf8');
+      const parsed = JSON.parse(raw) as { latestRunId?: string | null };
+      const latestRunId = parsed.latestRunId;
+
+      if (!latestRunId) {
+        vscode.window.showWarningMessage('No latest run found in workspace graph index.');
+        return;
+      }
+
+      const reportPath = path.join(metricsDir, `workspace-run-detail-${latestRunId}.json`);
+      if (!fs.existsSync(reportPath)) {
+        vscode.window.showWarningMessage('Latest run detail report file was not found.');
+        return;
+      }
+
+      const doc = await vscode.workspace.openTextDocument(reportPath);
+      await vscode.window.showTextDocument(doc, { preview: false });
+    } catch (error: any) {
+      vscode.window.showErrorMessage(`Failed to open latest run detail report: ${error?.message ?? String(error)}`);
+    }
   }
   
 }

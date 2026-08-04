@@ -32,6 +32,7 @@ export interface WorkspaceFileResult {
   filePath: string;
   language: 'python';
   status: AnalysisStatus;
+  skipReason?: string;
   hash?: string;
   mtimeMs?: number;
   metrics?: Record<string, number>;
@@ -85,7 +86,33 @@ export interface WorkspaceAnalysisSummary {
     runsJsonlPath: string;
     graphPath: string;
     graphIndexPath: string;
+    runDetailPath: string;
   };
+}
+
+export interface WorkspaceRunDetailItem {
+  fileId: string;
+  filePath: string;
+  analyzedAt: string;
+  status: AnalysisStatus;
+  skipReason?: string;
+  error?: string;
+  relationsExtracted?: number;
+}
+
+export interface WorkspaceRunDetailReport {
+  runId: string;
+  schemaVersion: number;
+  createdAt: string;
+  summary: {
+    filesTotal: number;
+    processed: number;
+    skipped: number;
+    failed: number;
+  };
+  processed: WorkspaceRunDetailItem[];
+  skipped: WorkspaceRunDetailItem[];
+  errors: WorkspaceRunDetailItem[];
 }
 
 export interface WorkspaceIncrementalCacheEntry {

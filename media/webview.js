@@ -7,6 +7,25 @@
 /* global acquireVsCodeApi */
 (() => {
   const vscode = acquireVsCodeApi();
+  const GRAPH_MIN_ZOOM = 0.25;
+  const GRAPH_MAX_ZOOM = 3;
+  let graphSnapshot = null;
+  let graphStateLoaded = false;
+  let graphState = {
+    activeTab: 'metrics',
+    relationTypes: ['IMPORTS', 'EXTENDS'],
+    minMetricName: '',
+    minMetricValue: 0,
+    searchText: '',
+    selectedNodeId: undefined,
+    selectedEdgeId: undefined,
+    zoom: 1,
+    panX: 0,
+    panY: 0
+  };
+  let isGraphDragging = false;
+  let graphDragStartX = 0;
+  let graphDragStartY = 0;
 
   /* ╭────────── Utilidades de UI ──────────╮ */
 
@@ -30,10 +49,39 @@
   const send = (command, payload = {}) => vscode.postMessage({ command, ...payload });
 
   function navigate(direction)             { send('navigate',              { direction });        }
-  function toggleRefactoring(checked)      { send('toggleRefactoring',     { checked   });        }
   function openCsvFile()                   { send('openCsvFile');                                  }
+  function openRunDetailReport()           { send('openRunDetailReport');                          }
   function analyzeWorkspace()              { send('analyzeWorkspace');                             }
   function cancelWorkspaceAnalysis()       { send('cancelWorkspaceAnalysis');                      }
+  function loadWorkspaceGraph()            { send('loadWorkspaceGraph');                           }
+
+  function switchMainTab(tab) {
+    const metricsTab = document.getElementById('metricsTab');
+    const graphTab = document.getElementById('graphTab');
+    const metricsBtn = document.getElementById('tabMetricsBtn');
+    const graphBtn = document.getElementById('tabGraphBtn');
+    if (!metricsTab || !graphTab || !metricsBtn || !graphBtn) {
+      return;
+    }
+
+    const isMetrics = tab === 'metrics';
+    metricsTab.classList.toggle('active', isMetrics);
+    graphTab.classList.toggle('active', !isMetrics);
+    metricsBtn.classList.toggle('active', isMetrics);
+    graphBtn.classList.toggle('active', !isMetrics);
+
+    graphState.activeTab = isMetrics ? 'metrics' : 'graph';
+    persistGraphViewState();
+
+    if (!isMetrics) {
+      if (!graphSnapshot) {
+        updateGraphStatus('Loading workspace graph...');
+        loadWorkspaceGraph();
+      } else {
+        renderGraph();
+      }
+    }
+  }
 
   function updateWorkspaceAnalysisStatus(text, isRunning = false) {
     const status = document.getElementById('workspaceAnalysisStatus');
@@ -53,26 +101,386 @@
     }
   }
 
-  function renderGraphPreview(preview) {
-    const container = document.getElementById('workspaceGraphPreview');
-    if (!container) {
+  function updateGraphStatus(text) {
+    const status = document.getElementById('graphStatus');
+    if (status) {
+      status.textContent = text;
+    }
+  }
+
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+  }
+
+  function ensureGraphControlsBound() {
+    const viewport = document.getElementById('graphViewport');
+    if (!viewport || viewport.dataset.bound === '1') {
       return;
     }
 
-    if (!preview) {
-      container.innerHTML = '<h4>Workspace graph preview</h4><div>No graph data yet.</div>';
+    viewport.dataset.bound = '1';
+
+    viewport.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      const delta = event.deltaY < 0 ? 0.1 : -0.1;
+      graphState.zoom = Math.max(GRAPH_MIN_ZOOM, Math.min(GRAPH_MAX_ZOOM, (graphState.zoom || 1) + delta));
+      applyGraphTransform();
+      persistGraphViewState();
+    }, { passive: false });
+
+    viewport.addEventListener('mousedown', (event) => {
+      isGraphDragging = true;
+      graphDragStartX = event.clientX - (graphState.panX || 0);
+      graphDragStartY = event.clientY - (graphState.panY || 0);
+      viewport.style.cursor = 'grabbing';
+    });
+
+    window.addEventListener('mousemove', (event) => {
+      if (!isGraphDragging) {
+        return;
+      }
+      graphState.panX = event.clientX - graphDragStartX;
+      graphState.panY = event.clientY - graphDragStartY;
+      applyGraphTransform();
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!isGraphDragging) {
+        return;
+      }
+      isGraphDragging = false;
+      viewport.style.cursor = 'grab';
+      persistGraphViewState();
+    });
+  }
+
+  function getActiveRelationTypes() {
+    const relationTypes = [];
+    if (document.getElementById('filterImports')?.checked) {
+      relationTypes.push('IMPORTS');
+    }
+    if (document.getElementById('filterExtends')?.checked) {
+      relationTypes.push('EXTENDS');
+    }
+    return relationTypes;
+  }
+
+  function updateGraphStateFromControls() {
+    graphState.relationTypes = getActiveRelationTypes();
+    graphState.minMetricName = (document.getElementById('metricFilterName')?.value || '').trim();
+    graphState.minMetricValue = Number(document.getElementById('metricFilterValue')?.value || 0);
+    graphState.searchText = (document.getElementById('graphSearchInput')?.value || '').trim().toLowerCase();
+  }
+
+  function applyControlsFromGraphState() {
+    const relationTypes = graphState.relationTypes || ['IMPORTS', 'EXTENDS'];
+    const importsCheck = document.getElementById('filterImports');
+    const extendsCheck = document.getElementById('filterExtends');
+    const metricName = document.getElementById('metricFilterName');
+    const metricValue = document.getElementById('metricFilterValue');
+    const searchInput = document.getElementById('graphSearchInput');
+
+    if (importsCheck) importsCheck.checked = relationTypes.includes('IMPORTS');
+    if (extendsCheck) extendsCheck.checked = relationTypes.includes('EXTENDS');
+    if (metricName) metricName.value = graphState.minMetricName || '';
+    if (metricValue) metricValue.value = String(graphState.minMetricValue || 0);
+    if (searchInput) searchInput.value = graphState.searchText || '';
+  }
+
+  function applyGraphTransform() {
+    const root = document.getElementById('graphRoot');
+    if (!root) {
+      return;
+    }
+    const panX = graphState.panX || 0;
+    const panY = graphState.panY || 0;
+    const zoom = graphState.zoom || 1;
+    root.setAttribute('transform', `translate(${panX}, ${panY}) scale(${zoom})`);
+  }
+
+  function getFilteredGraph() {
+    if (!graphSnapshot) {
+      return { nodes: [], edges: [] };
+    }
+
+    updateGraphStateFromControls();
+
+    const relationTypeSet = new Set(graphState.relationTypes || []);
+    const metricName = graphState.minMetricName;
+    const metricValue = Number.isFinite(graphState.minMetricValue) ? graphState.minMetricValue : 0;
+    const searchText = (graphState.searchText || '').toLowerCase();
+
+    const visibleNodes = new Map();
+    for (const node of graphSnapshot.nodes) {
+      const textMatch = !searchText
+        || (node.label || '').toLowerCase().includes(searchText)
+        || (node.filePath || '').toLowerCase().includes(searchText)
+        || (node.id || '').toLowerCase().includes(searchText);
+      if (!textMatch) {
+        continue;
+      }
+
+      if (metricName) {
+        const val = Number(node.metrics?.[metricName] || 0);
+        if (val < metricValue) {
+          continue;
+        }
+      }
+
+      visibleNodes.set(node.id, node);
+    }
+
+    const visibleEdges = graphSnapshot.edges.filter((edge) => {
+      const typeMatch = relationTypeSet.size === 0 ? true : relationTypeSet.has(edge.relationType);
+      return typeMatch && visibleNodes.has(edge.source) && visibleNodes.has(edge.target);
+    });
+
+    const edgeNodeIds = new Set();
+    for (const edge of visibleEdges) {
+      edgeNodeIds.add(edge.source);
+      edgeNodeIds.add(edge.target);
+    }
+
+    const filteredNodes = Array.from(visibleNodes.values()).filter((node) => {
+      if (!searchText && !metricName) {
+        return true;
+      }
+      return edgeNodeIds.has(node.id) || searchText.length > 0;
+    });
+
+    return {
+      nodes: filteredNodes,
+      edges: visibleEdges
+    };
+  }
+
+  function computeNodePositions(nodes, width, height) {
+    const map = new Map();
+    if (nodes.length === 0) {
+      return map;
+    }
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const radius = Math.max(60, Math.min(width, height) * 0.35);
+
+    nodes.forEach((node, index) => {
+      const angle = (index / Math.max(nodes.length, 1)) * Math.PI * 2;
+      map.set(node.id, {
+        x: cx + radius * Math.cos(angle),
+        y: cy + radius * Math.sin(angle)
+      });
+    });
+
+    return map;
+  }
+
+  function showNodeDetails(node, filteredGraph) {
+    const body = document.getElementById('graphDetailsBody');
+    if (!body || !node) {
       return;
     }
 
-    const items = (preview.topConnectedNodes || [])
-      .map((node) => `<li>${node.fileId} (degree=${node.degree}, in=${node.inDegree}, out=${node.outDegree})</li>`)
+    const edgesIn = filteredGraph.edges.filter((edge) => edge.target === node.id);
+    const edgesOut = filteredGraph.edges.filter((edge) => edge.source === node.id);
+    const topMetrics = Object.entries(node.metrics || {})
+      .sort((a, b) => Number(b[1]) - Number(a[1]))
+      .slice(0, 5)
+      .map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`)
       .join('');
 
-    container.innerHTML = `
-      <h4>Workspace graph preview</h4>
-      <div>Nodes: ${preview.nodeCount} | Edges: ${preview.edgeCount}</div>
-      <ul>${items || '<li>No connected nodes detected.</li>'}</ul>
+    body.innerHTML = `
+      <div><strong>Node</strong></div>
+      <div><strong>ID:</strong> ${escapeHtml(node.id)}</div>
+      <div><strong>Path:</strong> ${escapeHtml(node.filePath || node.id)}</div>
+      <div><strong>Degree:</strong> ${escapeHtml(node.inDegree + node.outDegree)} (in=${escapeHtml(node.inDegree)}, out=${escapeHtml(node.outDegree)})</div>
+      <div><strong>Incoming:</strong> ${edgesIn.length} | <strong>Outgoing:</strong> ${edgesOut.length}</div>
+      <div style="margin-top:6px;"><strong>Top metrics</strong></div>
+      <ul>${topMetrics || '<li>No metrics</li>'}</ul>
+      <button class="graph-btn" onclick="openSelectedGraphNodeFile()">Open File</button>
     `;
+  }
+
+  function showEdgeDetails(edge) {
+    const body = document.getElementById('graphDetailsBody');
+    if (!body || !edge) {
+      return;
+    }
+
+    body.innerHTML = `
+      <div><strong>Edge</strong></div>
+      <div><strong>Source:</strong> ${escapeHtml(edge.source)}</div>
+      <div><strong>Target:</strong> ${escapeHtml(edge.target)}</div>
+      <div><strong>Type:</strong> ${escapeHtml(edge.relationType)}</div>
+      <div><strong>Target Kind:</strong> ${escapeHtml(edge.targetKind)}</div>
+      <div><strong>Confidence:</strong> ${escapeHtml(edge.confidence)}</div>
+    `;
+  }
+
+  function getSelectedNode(filteredGraph) {
+    if (!graphState.selectedNodeId) {
+      return null;
+    }
+    return filteredGraph.nodes.find((node) => node.id === graphState.selectedNodeId) || null;
+  }
+
+  function renderGraph() {
+    const svg = document.getElementById('graphSvg');
+    if (!svg) {
+      return;
+    }
+
+    ensureGraphControlsBound();
+    const filteredGraph = getFilteredGraph();
+    svg.innerHTML = '';
+
+    const viewport = document.getElementById('graphViewport');
+    const width = viewport?.clientWidth || 600;
+    const height = viewport?.clientHeight || 370;
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+    const root = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    root.setAttribute('id', 'graphRoot');
+    svg.appendChild(root);
+
+    const positions = computeNodePositions(filteredGraph.nodes, width, height);
+
+    for (const edge of filteredGraph.edges) {
+      const p1 = positions.get(edge.source);
+      const p2 = positions.get(edge.target);
+      if (!p1 || !p2) {
+        continue;
+      }
+
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', String(p1.x));
+      line.setAttribute('y1', String(p1.y));
+      line.setAttribute('x2', String(p2.x));
+      line.setAttribute('y2', String(p2.y));
+      line.setAttribute('class', `graph-edge ${edge.relationType === 'EXTENDS' ? 'extends' : ''} ${graphState.selectedEdgeId === edge.id ? 'selected' : ''}`);
+      line.addEventListener('click', (event) => {
+        event.stopPropagation();
+        graphState.selectedEdgeId = edge.id;
+        graphState.selectedNodeId = undefined;
+        showEdgeDetails(edge);
+        persistGraphViewState();
+        renderGraph();
+      });
+      root.appendChild(line);
+    }
+
+    for (const node of filteredGraph.nodes) {
+      const pos = positions.get(node.id);
+      if (!pos) {
+        continue;
+      }
+
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', String(pos.x));
+      circle.setAttribute('cy', String(pos.y));
+      const radius = Math.max(6, Math.min(20, 6 + ((node.inDegree + node.outDegree) * 0.8)));
+      circle.setAttribute('r', String(radius));
+      circle.setAttribute('class', `graph-node ${node.id.startsWith('external:') || node.id.startsWith('unresolved:') ? 'external' : ''} ${graphState.selectedNodeId === node.id ? 'selected' : ''}`);
+      circle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        graphState.selectedNodeId = node.id;
+        graphState.selectedEdgeId = undefined;
+        showNodeDetails(node, filteredGraph);
+        persistGraphViewState();
+        renderGraph();
+      });
+      root.appendChild(circle);
+
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('x', String(pos.x + radius + 2));
+      text.setAttribute('y', String(pos.y + 3));
+      text.setAttribute('class', 'graph-label');
+      text.textContent = node.label;
+      root.appendChild(text);
+    }
+
+    svg.addEventListener('click', () => {
+      graphState.selectedNodeId = undefined;
+      graphState.selectedEdgeId = undefined;
+      const details = document.getElementById('graphDetailsBody');
+      if (details) {
+        details.textContent = 'Select a node or edge.';
+      }
+      persistGraphViewState();
+      renderGraph();
+    }, { once: true });
+
+    applyGraphTransform();
+
+    const selectedNode = getSelectedNode(filteredGraph);
+    if (selectedNode) {
+      showNodeDetails(selectedNode, filteredGraph);
+    }
+
+    updateGraphStatus(`Nodes: ${filteredGraph.nodes.length} | Edges: ${filteredGraph.edges.length}`);
+    persistGraphViewState();
+  }
+
+  function applyGraphFilters() {
+    if (!graphSnapshot) {
+      return;
+    }
+    renderGraph();
+  }
+
+  function resetGraphFilters() {
+    graphState.relationTypes = ['IMPORTS', 'EXTENDS'];
+    graphState.minMetricName = '';
+    graphState.minMetricValue = 0;
+    graphState.searchText = '';
+    applyControlsFromGraphState();
+    applyGraphFilters();
+  }
+
+  function fitGraphToScreen() {
+    graphState.zoom = 1;
+    graphState.panX = 0;
+    graphState.panY = 0;
+    applyGraphTransform();
+    persistGraphViewState();
+  }
+
+  function openSelectedGraphNodeFile() {
+    if (!graphSnapshot || !graphState.selectedNodeId) {
+      return;
+    }
+
+    const node = graphSnapshot.nodes.find((item) => item.id === graphState.selectedNodeId);
+    if (!node || !node.filePath) {
+      updateGraphStatus('Selected node has no workspace file path.');
+      return;
+    }
+
+    send('openGraphNodeFile', { filePath: node.filePath });
+  }
+
+  function persistGraphViewState() {
+    if (!graphStateLoaded) {
+      return;
+    }
+    send('saveGraphViewState', {
+      state: {
+        activeTab: graphState.activeTab,
+        relationTypes: graphState.relationTypes,
+        minMetricName: graphState.minMetricName,
+        minMetricValue: graphState.minMetricValue,
+        searchText: graphState.searchText,
+        selectedNodeId: graphState.selectedNodeId,
+        zoom: graphState.zoom,
+        panX: graphState.panX,
+        panY: graphState.panY
+      }
+    });
   }
 
   /* Highlights */
@@ -123,8 +531,8 @@
 
   // Expose actions for inline onclick handlers in template and rendered metric cards.
   window.navigate = navigate;
-  window.toggleRefactoring = toggleRefactoring;
   window.openCsvFile = openCsvFile;
+  window.openRunDetailReport = openRunDetailReport;
   window.openSettings = openSettings;
   window.closeSettings = closeSettings;
   window.saveSettings = saveSettings;
@@ -137,15 +545,17 @@
   window.highlightLambdas = highlightLambdas;
   window.analyzeWorkspace = analyzeWorkspace;
   window.cancelWorkspaceAnalysis = cancelWorkspaceAnalysis;
+  window.switchMainTab = switchMainTab;
+  window.applyGraphFilters = applyGraphFilters;
+  window.resetGraphFilters = resetGraphFilters;
+  window.fitGraphToScreen = fitGraphToScreen;
+  window.openSelectedGraphNodeFile = openSelectedGraphNodeFile;
 
   /* ╭────────── Mensajes desde la extensión ──────────╮ */
   window.addEventListener('message', (event) => {
     const msg = event.data;
 
     switch (msg.command) {
-      case 'resetRefactoringCheckbox':
-        document.getElementById('refactoringCheckbox').checked = false;
-        break;
       case 'setLanguageInfo':
         setLanguageInfo(msg.name, msg.icon, msg.color);
         break;
@@ -164,28 +574,51 @@
         break;
       case 'workspaceAnalysisCanceled':
         updateWorkspaceAnalysisStatus('Workspace analysis canceled.', false);
-        renderGraphPreview(null);
         break;
       case 'workspaceAnalysisFailed':
         updateWorkspaceAnalysisStatus(`Workspace analysis failed: ${msg.error || 'Unknown error'}`, false);
-        renderGraphPreview(null);
         break;
       case 'workspaceAnalysisCompleted': {
         const summary = msg.summary?.meta;
-        const preview = msg.summary?.graphPreview;
         const statusText = summary
           ? `Run done. analyzed=${summary.filesAnalyzed}, skipped=${summary.filesSkipped}, failed=${summary.filesFailed}, edges=${summary.graphEdgeCount}`
           : 'Workspace analysis completed.';
         updateWorkspaceAnalysisStatus(statusText, false);
-        renderGraphPreview(preview);
+        if (graphState.activeTab === 'graph') {
+          loadWorkspaceGraph();
+        }
         break;
       }
+      case 'workspaceGraphLoaded':
+        graphSnapshot = msg.snapshot;
+        renderGraph();
+        break;
+      case 'workspaceGraphLoadFailed':
+        graphSnapshot = null;
+        updateGraphStatus(msg.error || 'Failed to load graph snapshot.');
+        break;
+      case 'graphViewStateLoaded': {
+        graphState = {
+          ...graphState,
+          ...(msg.state || {})
+        };
+        graphStateLoaded = true;
+        applyControlsFromGraphState();
+        switchMainTab(graphState.activeTab || 'metrics');
+        break;
+      }
+      case 'graphNodeOpenResult':
+        if (!msg.ok) {
+          updateGraphStatus(`Failed to open file: ${msg.error || 'unknown error'}`);
+        }
+        break;
     }
   });
 
   /* ╭────────── Inicialización ──────────╮ */
   setLanguageInfo('Loading...', 'fas fa-code', '#808080');
   updateWorkspaceAnalysisStatus('Workspace analysis idle.', false);
-  renderGraphPreview(null);
+  updateGraphStatus('Load a graph snapshot to start exploring.');
+  send('loadGraphViewState');
   setTimeout(() => send('webviewReady'), 100);
 })();

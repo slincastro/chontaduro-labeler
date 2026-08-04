@@ -8,7 +8,7 @@ import { WorkspaceIncrementalCache } from './cache/WorkspaceIncrementalCache';
 import { GraphBuilder } from './graph/GraphBuilder';
 import { RelationExtractorRegistry } from './relations/RelationExtractorRegistry';
 import { WorkspaceGraphStorage } from './storage/WorkspaceGraphStorage';
-import { WorkspaceAnalysisSummary, WorkspaceFileResult, WorkspaceRunMeta } from './types';
+import { WorkspaceAnalysisSummary, WorkspaceFileResult, WorkspaceRunDetailItem, WorkspaceRunDetailReport, WorkspaceRunMeta } from './types';
 
 export class WorkspaceAnalysisManager {
   private readonly fileCollector = new WorkspaceFileCollector();
@@ -63,12 +63,14 @@ export class WorkspaceAnalysisManager {
 
         if (cachedEntry && cachedEntry.hash === hash) {
           filesSkipped += 1;
+          const skipReason = 'unchanged_file_hash_cache_hit';
           fileResults.push({
             runId,
             fileId,
             filePath,
             language: 'python',
             status: 'skipped',
+            skipReason,
             hash,
             mtimeMs: stat.mtimeMs,
             metrics: cachedEntry.metrics,
@@ -76,6 +78,7 @@ export class WorkspaceAnalysisManager {
             relationsExtracted: cachedEntry.relations.length,
             analyzedAt: new Date().toISOString()
           });
+          this.output.appendLine(`skip file=${fileId} reason=${skipReason}`);
           continue;
         }
 
@@ -144,8 +147,37 @@ export class WorkspaceAnalysisManager {
 
     storage.updateGraphIndex(meta);
 
+    const processedItems = fileResults
+      .filter((result) => result.status === 'success')
+      .map((result) => this.toRunDetailItem(result));
+    const skippedItems = fileResults
+      .filter((result) => result.status === 'skipped')
+      .map((result) => this.toRunDetailItem(result));
+    const errorItems = fileResults
+      .filter((result) => result.status === 'failed')
+      .map((result) => this.toRunDetailItem(result));
+
+    const runDetailReport: WorkspaceRunDetailReport = {
+      runId,
+      schemaVersion: 1,
+      createdAt: endedAt.toISOString(),
+      summary: {
+        filesTotal: meta.filesTotal,
+        processed: processedItems.length,
+        skipped: skippedItems.length,
+        failed: errorItems.length
+      },
+      processed: processedItems,
+      skipped: skippedItems,
+      errors: errorItems
+    };
+
+    const runDetailPath = storage.writeRunDetailReport(runDetailReport);
+
     this.output.appendLine(`Workspace analysis run ${runId}`);
     this.output.appendLine(`filesTotal=${meta.filesTotal}, filesAnalyzed=${meta.filesAnalyzed}, filesSkipped=${meta.filesSkipped}, filesFailed=${meta.filesFailed}, durationMs=${meta.durationMs}`);
+
+    const artifactPaths = storage.getArtifactPaths();
 
     return {
       meta,
@@ -162,7 +194,22 @@ export class WorkspaceAnalysisManager {
           .sort((a, b) => b.degree - a.degree)
           .slice(0, 10)
       },
-      artifacts: storage.getArtifactPaths()
+      artifacts: {
+        ...artifactPaths,
+        runDetailPath
+      }
+    };
+  }
+
+  private toRunDetailItem(result: WorkspaceFileResult): WorkspaceRunDetailItem {
+    return {
+      fileId: result.fileId,
+      filePath: result.filePath,
+      analyzedAt: result.analyzedAt,
+      status: result.status,
+      skipReason: result.skipReason,
+      error: result.error,
+      relationsExtracted: result.relationsExtracted
     };
   }
 

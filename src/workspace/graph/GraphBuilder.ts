@@ -9,7 +9,7 @@ import {
 export class GraphBuilder {
   public build(runId: string, fileResults: WorkspaceFileResult[]): WorkspaceGraphSnapshot {
     const nodes: GraphNode[] = fileResults
-      .filter((result) => result.status !== 'skipped')
+      .filter((result) => result.status !== 'failed')
       .map((result) => ({
         id: result.fileId,
         filePath: result.filePath,
