@@ -117,6 +117,58 @@
 }
 .csv-btn i{margin-right:4px;}
 
+.workspace-action-btn,
+.workspace-cancel-btn{
+  border:none;
+  border-radius:6px;
+  padding:6px 10px;
+  cursor:pointer;
+  font-size:.9em;
+}
+
+.workspace-action-btn{
+  background:#1f7a3a;
+  color:#fff;
+}
+
+.workspace-action-btn:disabled{
+  opacity:.6;
+  cursor:not-allowed;
+}
+
+.workspace-cancel-btn{
+  background:#8a2932;
+  color:#fff;
+}
+
+.workspace-analysis-status{
+  margin-top:8px;
+  margin-bottom:10px;
+  font-size:.85em;
+  color:#666;
+  word-break:break-word;
+}
+
+.workspace-graph-preview{
+  margin-top:8px;
+  margin-bottom:12px;
+  padding:8px;
+  border:1px solid #ddd;
+  border-radius:6px;
+  background:#fafafa;
+  font-size:.85em;
+}
+
+.workspace-graph-preview h4{
+  margin:0 0 6px 0;
+  font-size:.95em;
+}
+
+.workspace-graph-preview ul{
+  margin:6px 0 0 0;
+  padding-left:16px;
+}
+
 
 /* ╭──────────────────────────  Otros helpers (opcional)  ─────────────────────╮ */
 /* Añade aquí cualquier nuevo selector que necesites sin tocar HTML embebido   */

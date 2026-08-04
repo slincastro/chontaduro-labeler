@@ -45,6 +45,16 @@
         "title": "Show LineCounterView"
       },
       {
+        "command": "chontaduro.analyzeWorkspace",
+        "title": "Chontaduro: Analyze Workspace",
+        "icon": "$(play-circle)"
+      },
+      {
+        "command": "chontaduro.cancelWorkspaceAnalysis",
+        "title": "Chontaduro: Cancel Workspace Analysis",
+        "icon": "$(primitive-square)"
+      },
+      {
         "command": "lineCounterView.openSettings",
         "title": "Open Settings",
         "icon": "$(gear)"
@@ -76,6 +86,11 @@
           "command": "lineCounterView.openSettings",
           "when": "view == lineCounterView",
           "group": "navigation@3"
+        },
+        {
+          "command": "chontaduro.analyzeWorkspace",
+          "when": "view == lineCounterView",
+          "group": "navigation@4"
         }
       ]
     },

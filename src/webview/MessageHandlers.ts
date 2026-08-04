@@ -1,6 +1,4 @@
 import * as vscode from 'vscode';
-import * as fs from 'fs';
-import * as path from 'path';
 import { MessageHandler } from './MessageHandlerRegistry';
 import { MetricFactory } from '../metrics/MetricFactory';
 
@@ -18,6 +16,8 @@ export interface ILineCountViewProvider {
   openJSONLFile(): void;
   sendSettings(): void;
   saveSettings(settings: { apiKey: string, model: string }): void;
+  analyzeWorkspace(): Promise<void>;
+  cancelWorkspaceAnalysis(): void;
   highlightDuplicatedCode(document: vscode.TextDocument, duplicatedBlocks: { startLine: number, endLine: number, blockId?: string }[]): void;
   highlightLoops(document: vscode.TextDocument, loopBlocks: { startLine: number, endLine: number, loopType: string }[]): void;
   highlightMethods(document: vscode.TextDocument, methodBlocks: { startLine: number, endLine: number, size: number, name?: string }[]): void;
@@ -88,6 +88,26 @@ export class GetSettingsHandler implements MessageHandler {
 export class SaveSettingsHandler implements MessageHandler {
   handle(message: any, provider: ILineCountViewProvider): boolean {
     provider.saveSettings(message.settings);
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'analyzeWorkspace' message
+ */
+export class AnalyzeWorkspaceHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.analyzeWorkspace();
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'cancelWorkspaceAnalysis' message
+ */
+export class CancelWorkspaceAnalysisHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.cancelWorkspaceAnalysis();
     return true;
   }
 }

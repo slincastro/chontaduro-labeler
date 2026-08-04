@@ -32,6 +32,48 @@
   function navigate(direction)             { send('navigate',              { direction });        }
   function toggleRefactoring(checked)      { send('toggleRefactoring',     { checked   });        }
   function openCsvFile()                   { send('openCsvFile');                                  }
+  function analyzeWorkspace()              { send('analyzeWorkspace');                             }
+  function cancelWorkspaceAnalysis()       { send('cancelWorkspaceAnalysis');                      }
+
+  function updateWorkspaceAnalysisStatus(text, isRunning = false) {
+    const status = document.getElementById('workspaceAnalysisStatus');
+    const analyzeBtn = document.getElementById('analyzeWorkspaceBtn');
+    const cancelBtn = document.getElementById('cancelWorkspaceBtn');
+
+    if (status) {
+      status.textContent = text;
+    }
+
+    if (analyzeBtn) {
+      analyzeBtn.disabled = isRunning;
+    }
+
+    if (cancelBtn) {
+      cancelBtn.style.display = isRunning ? 'inline-flex' : 'none';
+    }
+  }
+
+  function renderGraphPreview(preview) {
+    const container = document.getElementById('workspaceGraphPreview');
+    if (!container) {
+      return;
+    }
+
+    if (!preview) {
+      container.innerHTML = '<h4>Workspace graph preview</h4><div>No graph data yet.</div>';
+      return;
+    }
+
+    const items = (preview.topConnectedNodes || [])
+      .map((node) => `<li>${node.fileId} (degree=${node.degree}, in=${node.inDegree}, out=${node.outDegree})</li>`)
+      .join('');
+
+    container.innerHTML = `
+      <h4>Workspace graph preview</h4>
+      <div>Nodes: ${preview.nodeCount} | Edges: ${preview.edgeCount}</div>
+      <ul>${items || '<li>No connected nodes detected.</li>'}</ul>
+    `;
+  }
 
   /* Highlights */
   function highlightDuplicatedCode()       { send('highlightDuplicatedCode'); }
@@ -79,6 +121,23 @@
     closeSettings();
   }
 
+  // Expose actions for inline onclick handlers in template and rendered metric cards.
+  window.navigate = navigate;
+  window.toggleRefactoring = toggleRefactoring;
+  window.openCsvFile = openCsvFile;
+  window.openSettings = openSettings;
+  window.closeSettings = closeSettings;
+  window.saveSettings = saveSettings;
+  window.highlightDuplicatedCode = highlightDuplicatedCode;
+  window.highlightLoops = highlightLoops;
+  window.highlightMethods = highlightMethods;
+  window.highlightMaxDepth = highlightMaxDepth;
+  window.highlightIfs = highlightIfs;
+  window.highlightConstructors = highlightConstructors;
+  window.highlightLambdas = highlightLambdas;
+  window.analyzeWorkspace = analyzeWorkspace;
+  window.cancelWorkspaceAnalysis = cancelWorkspaceAnalysis;
+
   /* ╭────────── Mensajes desde la extensión ──────────╮ */
   window.addEventListener('message', (event) => {
     const msg = event.data;
@@ -97,10 +156,36 @@
       case 'openSettings':
         openSettings();
         break;
+      case 'workspaceAnalysisStarted':
+        updateWorkspaceAnalysisStatus('Analyzing workspace...', true);
+        break;
+      case 'workspaceAnalysisProgress':
+        updateWorkspaceAnalysisStatus(`Analyzing ${msg.current}/${msg.total}: ${msg.filePath?.split('/').pop() || ''}`, true);
+        break;
+      case 'workspaceAnalysisCanceled':
+        updateWorkspaceAnalysisStatus('Workspace analysis canceled.', false);
+        renderGraphPreview(null);
+        break;
+      case 'workspaceAnalysisFailed':
+        updateWorkspaceAnalysisStatus(`Workspace analysis failed: ${msg.error || 'Unknown error'}`, false);
+        renderGraphPreview(null);
+        break;
+      case 'workspaceAnalysisCompleted': {
+        const summary = msg.summary?.meta;
+        const preview = msg.summary?.graphPreview;
+        const statusText = summary
+          ? `Run done. analyzed=${summary.filesAnalyzed}, skipped=${summary.filesSkipped}, failed=${summary.filesFailed}, edges=${summary.graphEdgeCount}`
+          : 'Workspace analysis completed.';
+        updateWorkspaceAnalysisStatus(statusText, false);
+        renderGraphPreview(preview);
+        break;
+      }
     }
   });
 
   /* ╭────────── Inicialización ──────────╮ */
   setLanguageInfo('Loading...', 'fas fa-code', '#808080');
+  updateWorkspaceAnalysisStatus('Workspace analysis idle.', false);
+  renderGraphPreview(null);
   setTimeout(() => send('webviewReady'), 100);
 })();

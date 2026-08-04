@@ -25,7 +25,16 @@
       <input type="checkbox" id="refactoringCheckbox" onchange="toggleRefactoring(this.checked)" />
       <label for="refactoringCheckbox" style="margin-left: .5em;">Debe refactorizarse</label>
     </div>
+    <button id="analyzeWorkspaceBtn" class="workspace-action-btn" onclick="analyzeWorkspace()">
+      Analyze Workspace
+    </button>
+    <button id="cancelWorkspaceBtn" class="workspace-cancel-btn" style="display: none;" onclick="cancelWorkspaceAnalysis()">
+      Cancel
+    </button>
   </div>
+
+  <div id="workspaceAnalysisStatus" class="workspace-analysis-status"></div>
+  <div id="workspaceGraphPreview" class="workspace-graph-preview"></div>
 
   {{{content}}}
 

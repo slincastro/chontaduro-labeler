@@ -8,6 +8,7 @@ import { LanguageDetector, LanguageInfo } from './language/LanguageDetector';
 import { NavigationManager } from './navigation/NavigationManager';
 import { MetricsRenderer } from './metrics/renderization/MetricsRenderer';
 import { MessageHandlerRegistry } from './webview/MessageHandlerRegistry';
+import { WorkspaceAnalysisManager } from './workspace/WorkspaceAnalysisManager';
 import { 
   ILineCountViewProvider,
   NavigateHandler,
@@ -16,6 +17,8 @@ import {
   OpenCsvFileHandler,
   GetSettingsHandler,
   SaveSettingsHandler,
+  AnalyzeWorkspaceHandler,
+  CancelWorkspaceAnalysisHandler,
   StartOpenAIRequestHandler,
   EndOpenAIRequestHandler,
   HighlightDuplicatedCodeHandler,
@@ -114,6 +117,18 @@ export function activate(context: vscode.ExtensionContext) {
       }
     })
   );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('chontaduro.analyzeWorkspace', async () => {
+      await provider.analyzeWorkspace();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('chontaduro.cancelWorkspaceAnalysis', () => {
+      provider.cancelWorkspaceAnalysis();
+    })
+  );
 }
 
 export function deactivate() {
@@ -144,12 +159,16 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   public needsRefactoring: boolean = false;
   public metricsRenderer: MetricsRenderer;
   public currentLanguageInfo?: LanguageInfo;
+  private workspaceAnalysisManager: WorkspaceAnalysisManager;
+  private workspaceAnalysisCancellation?: vscode.CancellationTokenSource;
+  private workspaceAnalysisRunning = false;
 
   constructor(private readonly _extensionUri: vscode.Uri) {
     const defaultMetrics = MetricFactory.getCommonMetrics();
     this.navigationManager = new NavigationManager(this._extensionUri, output);
     this.jsonlManager = new MetricsJSONLManager(defaultMetrics, output);
     this.metricsRenderer = new MetricsRenderer(this._extensionUri, output);
+    this.workspaceAnalysisManager = new WorkspaceAnalysisManager(output);
   }
 
   public get hasView(): boolean {
@@ -165,6 +184,8 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     this.messageHandlerRegistry.registerHandler('openCsvFile', new OpenCsvFileHandler());
     this.messageHandlerRegistry.registerHandler('getSettings', new GetSettingsHandler());
     this.messageHandlerRegistry.registerHandler('saveSettings', new SaveSettingsHandler());
+    this.messageHandlerRegistry.registerHandler('analyzeWorkspace', new AnalyzeWorkspaceHandler());
+    this.messageHandlerRegistry.registerHandler('cancelWorkspaceAnalysis', new CancelWorkspaceAnalysisHandler());
     this.messageHandlerRegistry.registerHandler('startOpenAIRequest', new StartOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('endOpenAIRequest', new EndOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('highlightDuplicatedCode', new HighlightDuplicatedCodeHandler());
@@ -355,6 +376,104 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   
   public highlightConstructors(document: vscode.TextDocument, constructorBlocks: { startLine: number, endLine: number, name?: string }[]) {
     this.metricsRenderer.highlightConstructors(document, constructorBlocks);
+  }
+
+  public async analyzeWorkspace(): Promise<void> {
+    if (this.workspaceAnalysisRunning) {
+      vscode.window.showInformationMessage('Workspace analysis is already running.');
+      return;
+    }
+
+    const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
+    if (!workspaceFolder) {
+      vscode.window.showErrorMessage('No workspace folder found.');
+      return;
+    }
+
+    this.workspaceAnalysisRunning = true;
+    this.workspaceAnalysisCancellation = new vscode.CancellationTokenSource();
+
+    if (this._view) {
+      this._view.webview.postMessage({ command: 'workspaceAnalysisStarted' });
+    }
+
+    try {
+      const summary = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Chontaduro: Analyzing Python workspace',
+          cancellable: true
+        },
+        async (progress, token) => {
+          token.onCancellationRequested(() => {
+            this.workspaceAnalysisCancellation?.cancel();
+          });
+
+          const result = await this.workspaceAnalysisManager.analyzePythonWorkspace(
+            this.workspaceAnalysisCancellation!.token,
+            (current, total, filePath) => {
+              progress.report({
+                message: `${current}/${total} ${path.basename(filePath)}`,
+                increment: total > 0 ? (100 / total) : 0
+              });
+
+              if (this._view) {
+                this._view.webview.postMessage({
+                  command: 'workspaceAnalysisProgress',
+                  current,
+                  total,
+                  filePath
+                });
+              }
+            }
+          );
+
+          return result;
+        }
+      );
+
+      if (this.workspaceAnalysisCancellation?.token.isCancellationRequested) {
+        if (this._view) {
+          this._view.webview.postMessage({ command: 'workspaceAnalysisCanceled' });
+        }
+        vscode.window.showInformationMessage('Workspace analysis canceled.');
+        return;
+      }
+
+      if (this._view) {
+        this._view.webview.postMessage({
+          command: 'workspaceAnalysisCompleted',
+          summary
+        });
+      }
+
+      vscode.window.showInformationMessage(
+        `Workspace analysis completed. Files analyzed: ${summary.meta.filesAnalyzed}, skipped: ${summary.meta.filesSkipped}, failed: ${summary.meta.filesFailed}`
+      );
+    } catch (error: any) {
+      if (this.workspaceAnalysisCancellation?.token.isCancellationRequested) {
+        if (this._view) {
+          this._view.webview.postMessage({ command: 'workspaceAnalysisCanceled' });
+        }
+        vscode.window.showInformationMessage('Workspace analysis canceled.');
+      } else {
+        if (this._view) {
+          this._view.webview.postMessage({
+            command: 'workspaceAnalysisFailed',
+            error: error?.message ?? String(error)
+          });
+        }
+        vscode.window.showErrorMessage(`Workspace analysis failed: ${error?.message ?? String(error)}`);
+      }
+    } finally {
+      this.workspaceAnalysisRunning = false;
+      this.workspaceAnalysisCancellation?.dispose();
+      this.workspaceAnalysisCancellation = undefined;
+    }
+  }
+
+  public cancelWorkspaceAnalysis(): void {
+    this.workspaceAnalysisCancellation?.cancel();
   }
   
 }
