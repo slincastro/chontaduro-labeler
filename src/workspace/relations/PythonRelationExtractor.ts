@@ -5,20 +5,140 @@ import { ExtractedRelation } from '../types';
 export class PythonRelationExtractor {
   public extract(filePath: string, fileId: string, fileContent: string, workspaceRoot: string): ExtractedRelation[] {
     const relations: ExtractedRelation[] = [];
-    const lines = fileContent.split('\n');
+    const statements = this.splitLogicalStatements(fileContent);
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-
-      if (!line || line.startsWith('#')) {
-        continue;
-      }
-
-      this.extractImportRelations(line, filePath, fileId, workspaceRoot, relations);
-      this.extractExtendsRelations(line, fileId, relations);
+    for (const statement of statements) {
+      this.extractImportRelations(statement, filePath, fileId, workspaceRoot, relations);
+      this.extractExtendsRelations(statement, fileId, relations);
     }
 
     return relations;
+  }
+
+  public collectDeclaredClassNames(fileContent: string): string[] {
+    const classNames = new Set<string>();
+
+    for (const statement of this.splitLogicalStatements(fileContent)) {
+      const classMatch = statement.match(/^class\s+([A-Za-z_][A-Za-z0-9_]*)\s*(\(([^)]*)\))?\s*:/);
+      if (classMatch) {
+        classNames.add(classMatch[1]);
+      }
+    }
+
+    return Array.from(classNames);
+  }
+
+  private splitLogicalStatements(fileContent: string): string[] {
+    const statements: string[] = [];
+    const lines = fileContent.split('\n');
+    let currentStatement = '';
+    let parenDepth = 0;
+    let inStatement = false;
+
+    const flushStatement = () => {
+      const trimmed = currentStatement.trim();
+      if (trimmed) {
+        statements.push(trimmed);
+      }
+      currentStatement = '';
+      parenDepth = 0;
+      inStatement = false;
+    };
+
+    for (const rawLine of lines) {
+      const line = this.stripInlineComment(rawLine).trim();
+      if (!line) {
+        if (inStatement) {
+          continue;
+        }
+        continue;
+      }
+
+      if (!inStatement) {
+        if (!this.startsInterestingStatement(line)) {
+          continue;
+        }
+
+        currentStatement = line.replace(/\\\s*$/, '');
+        parenDepth = this.getParenDepthDelta(line);
+        inStatement = true;
+
+        if (this.shouldFlushStatement(line, parenDepth)) {
+          flushStatement();
+        }
+
+        continue;
+      }
+
+      currentStatement = `${currentStatement} ${line.replace(/\\\s*$/, '')}`;
+      parenDepth += this.getParenDepthDelta(line);
+
+      if (this.shouldFlushStatement(line, parenDepth)) {
+        flushStatement();
+      }
+    }
+
+    if (inStatement) {
+      flushStatement();
+    }
+
+    return statements;
+  }
+
+  private startsInterestingStatement(line: string): boolean {
+    return line.startsWith('import ') || line.startsWith('from ') || line.startsWith('class ');
+  }
+
+  private shouldFlushStatement(line: string, parenDepth: number): boolean {
+    return !/\\\s*$/.test(line) && parenDepth <= 0;
+  }
+
+  private getParenDepthDelta(line: string): number {
+    let delta = 0;
+    for (const char of line) {
+      if (char === '(') {
+        delta += 1;
+      } else if (char === ')') {
+        delta -= 1;
+      }
+    }
+    return delta;
+  }
+
+  private stripInlineComment(line: string): string {
+    let inSingle = false;
+    let inDouble = false;
+    let escaped = false;
+
+    for (let index = 0; index < line.length; index++) {
+      const char = line[index];
+
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+
+      if (char === '\\') {
+        escaped = true;
+        continue;
+      }
+
+      if (char === '"' && !inSingle) {
+        inDouble = !inDouble;
+        continue;
+      }
+
+      if (char === '\'' && !inDouble) {
+        inSingle = !inSingle;
+        continue;
+      }
+
+      if (char === '#' && !inSingle && !inDouble) {
+        return line.slice(0, index);
+      }
+    }
+
+    return line;
   }
 
   private extractImportRelations(

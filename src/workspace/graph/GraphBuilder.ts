@@ -1,5 +1,6 @@
 import * as path from 'path';
 import {
+  ExtractedRelation,
   GraphEdge,
   GraphNode,
   WorkspaceFileResult,
@@ -7,7 +8,11 @@ import {
 } from '../types';
 
 export class GraphBuilder {
-  public build(runId: string, fileResults: WorkspaceFileResult[]): WorkspaceGraphSnapshot {
+  public build(
+    runId: string,
+    fileResults: WorkspaceFileResult[],
+    classIndex: Map<string, string[]> = new Map()
+  ): WorkspaceGraphSnapshot {
     const nodes: GraphNode[] = fileResults
       .filter((result) => result.status !== 'failed')
       .map((result) => ({
@@ -26,18 +31,19 @@ export class GraphBuilder {
 
     for (const result of fileResults) {
       for (const relation of result.relations ?? []) {
-        const edgeId = `${relation.sourceFileId}|${relation.relationType}|${relation.targetFileId}`;
+        const resolvedRelation = this.resolveRelationTarget(relation, classIndex);
+        const edgeId = `${resolvedRelation.sourceFileId}|${resolvedRelation.relationType}|${resolvedRelation.targetFileId}`;
         if (dedup.has(edgeId)) {
           continue;
         }
 
         dedup.set(edgeId, {
           id: edgeId,
-          source: relation.sourceFileId,
-          target: relation.targetFileId,
-          relationType: relation.relationType,
-          targetKind: relation.targetKind,
-          confidence: relation.confidence
+          source: resolvedRelation.sourceFileId,
+          target: resolvedRelation.targetFileId,
+          relationType: resolvedRelation.relationType,
+          targetKind: resolvedRelation.targetKind,
+          confidence: resolvedRelation.confidence
         });
       }
     }
@@ -70,5 +76,51 @@ export class GraphBuilder {
       nodes,
       edges
     };
+  }
+
+  private resolveRelationTarget(
+    relation: ExtractedRelation,
+    classIndex: Map<string, string[]>
+  ): {
+    sourceFileId: string;
+    targetFileId: string;
+    relationType: ExtractedRelation['relationType'];
+    targetKind: ExtractedRelation['targetKind'];
+    confidence: number;
+  } {
+    if (relation.relationType !== 'EXTENDS' || !relation.targetFileId.startsWith('symbol:')) {
+      return relation;
+    }
+
+    const symbolName = relation.targetFileId.slice('symbol:'.length).trim();
+    const candidates = this.lookupClassCandidates(symbolName, classIndex);
+    if (candidates.length === 0) {
+      return relation;
+    }
+
+    return {
+      ...relation,
+      targetFileId: candidates[0],
+      targetKind: 'workspace',
+      confidence: Math.max(relation.confidence, 0.9)
+    };
+  }
+
+  private lookupClassCandidates(symbolName: string, classIndex: Map<string, string[]>): string[] {
+    const normalizedSymbol = symbolName.replace(/\[.*\]/g, '').replace(/\(.*\)/g, '').trim();
+    const candidates = new Set<string>();
+
+    const directMatches = classIndex.get(normalizedSymbol) ?? [];
+    for (const candidate of directMatches) {
+      candidates.add(candidate);
+    }
+
+    const shortName = normalizedSymbol.split('.').pop() ?? normalizedSymbol;
+    const shortMatches = classIndex.get(shortName) ?? [];
+    for (const candidate of shortMatches) {
+      candidates.add(candidate);
+    }
+
+    return Array.from(candidates).sort((a, b) => a.localeCompare(b));
   }
 }

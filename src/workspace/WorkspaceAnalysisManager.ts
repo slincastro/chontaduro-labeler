@@ -40,6 +40,7 @@ export class WorkspaceAnalysisManager {
     const relationExtractor = this.relationRegistry.getPythonExtractor();
 
     const fileResults: WorkspaceFileResult[] = [];
+    const classIndex = new Map<string, string[]>();
     let filesAnalyzed = 0;
     let filesSkipped = 0;
     let filesFailed = 0;
@@ -58,6 +59,7 @@ export class WorkspaceAnalysisManager {
         const stat = fs.statSync(filePath);
         const document = await vscode.workspace.openTextDocument(fileUri);
         const content = document.getText();
+        this.registerDeclaredClasses(classIndex, fileId, relationExtractor.collectDeclaredClassNames(content));
         const hash = this.computeHash(content);
         const cachedEntry = cache.get(fileId);
 
@@ -124,7 +126,7 @@ export class WorkspaceAnalysisManager {
 
     cache.save();
 
-    const graphSnapshot = this.graphBuilder.build(runId, fileResults);
+    const graphSnapshot = this.graphBuilder.build(runId, fileResults, classIndex);
     storage.appendFileResults(fileResults);
     storage.writeGraphSnapshot(graphSnapshot);
 
@@ -211,6 +213,16 @@ export class WorkspaceAnalysisManager {
       error: result.error,
       relationsExtracted: result.relationsExtracted
     };
+  }
+
+  private registerDeclaredClasses(classIndex: Map<string, string[]>, fileId: string, classNames: string[]): void {
+    for (const className of classNames) {
+      const candidates = classIndex.get(className) ?? [];
+      if (!candidates.includes(fileId)) {
+        candidates.push(fileId);
+      }
+      classIndex.set(className, candidates.sort((a, b) => a.localeCompare(b)));
+    }
   }
 
   private createRunId(): string {
