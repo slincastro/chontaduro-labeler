@@ -375,7 +375,8 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
           { webview: this._view.webview },
           fileName,
           processedFilesCount,
-          isLoading
+          isLoading,
+          false
         );
       }
 
@@ -386,7 +387,8 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
           { webview: this.editorPanel.webview },
           fileName,
           processedFilesCount,
-          isLoading
+          isLoading,
+          true
         );
       }
       

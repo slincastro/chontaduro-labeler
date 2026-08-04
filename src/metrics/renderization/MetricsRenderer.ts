@@ -25,7 +25,8 @@ export class MetricsRenderer {
         host: WebviewHost,
         fileName: string,
         processedFilesCount: number,
-        isLoading: boolean
+        isLoading: boolean,
+        showGraph: boolean
     ): void {
         const metricResults: MetricResult[] = [];
         
@@ -211,12 +212,18 @@ export class MetricsRenderer {
         content += '</tbody></table>';
         content += '</div>';
 
-        host.webview.html = this.getHtmlContent(content, fileName, processedFilesCount, host.webview);
+        host.webview.html = this.getHtmlContent(content, fileName, processedFilesCount, host.webview, showGraph);
     }
 
-    private getHtmlContent(content: string, title: string, processedFilesCount: number = 0, webview: vscode.Webview): string {
+    private getHtmlContent(
+        content: string,
+        title: string,
+        processedFilesCount: number = 0,
+        webview: vscode.Webview,
+        showGraph: boolean = true
+    ): string {
         const webviewHelper = new Webview();
-        return webviewHelper.getHtml(title, processedFilesCount, content, this.extensionUri, webview);
+        return webviewHelper.getHtml(title, processedFilesCount, content, this.extensionUri, webview, showGraph);
     }
 
     public highlightDuplicatedCode(document: vscode.TextDocument, duplicatedBlocks: { startLine: number, endLine: number, blockId?: string }[]): void {

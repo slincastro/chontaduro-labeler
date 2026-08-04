@@ -27,15 +27,18 @@
     <div id="workspaceSummaryTypes" class="workspace-summary-types"></div>
   </section>
 
+  {{#if showGraph}}
   <div class="tab-nav">
     <button id="tabMetricsBtn" class="tab-btn active" onclick="switchMainTab('metrics')">Metrics</button>
     <button id="tabGraphBtn" class="tab-btn" onclick="switchMainTab('graph')">Graph</button>
   </div>
+  {{/if}}
 
   <section id="metricsTab" class="main-tab active">
     {{{content}}}
   </section>
 
+  {{#if showGraph}}
   <section id="graphTab" class="main-tab">
     <div class="graph-layout">
       <aside class="graph-sidebar">
@@ -77,6 +80,7 @@
       </aside>
     </div>
   </section>
+  {{/if}}
 
   <div style="padding: 4px; border-radius: 2px; margin-bottom: 5px; display: flex; align-items: center;">
     <strong>Archivos procesados:</strong>&nbsp;{{processedFilesCount}}
