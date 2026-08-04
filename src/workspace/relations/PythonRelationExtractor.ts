@@ -1,9 +1,23 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { ExtractedRelation } from '../types';
+import { PythonAstClassSpec, PythonAstImportSpec, PythonAstParser } from './PythonAstParser';
+
+interface ResolvedTarget {
+  targetFileId: string;
+  targetKind: 'workspace' | 'external' | 'unresolved';
+  confidence: number;
+}
 
 export class PythonRelationExtractor {
+  private readonly astParser = new PythonAstParser();
+
   public extract(filePath: string, fileId: string, fileContent: string, workspaceRoot: string): ExtractedRelation[] {
+    const parsed = this.astParser.parse(fileContent);
+    if (parsed) {
+      return this.extractFromAst(filePath, fileId, workspaceRoot, parsed);
+    }
+
     const relations: ExtractedRelation[] = [];
     const statements = this.splitLogicalStatements(fileContent);
 
@@ -16,6 +30,11 @@ export class PythonRelationExtractor {
   }
 
   public collectDeclaredClassNames(fileContent: string): string[] {
+    const parsed = this.astParser.parse(fileContent);
+    if (parsed) {
+      return parsed.classes.map((classSpec) => classSpec.name);
+    }
+
     const classNames = new Set<string>();
 
     for (const statement of this.splitLogicalStatements(fileContent)) {
@@ -26,6 +45,204 @@ export class PythonRelationExtractor {
     }
 
     return Array.from(classNames);
+  }
+
+  private extractFromAst(
+    filePath: string,
+    fileId: string,
+    workspaceRoot: string,
+    parsed: { imports: PythonAstImportSpec[]; classes: PythonAstClassSpec[] }
+  ): ExtractedRelation[] {
+    const relations: ExtractedRelation[] = [];
+    const aliasTargets = this.buildAliasTargets(parsed.imports, filePath, workspaceRoot);
+
+    for (const importSpec of parsed.imports) {
+      const resolution = this.resolveAstImportSpec(importSpec, filePath, workspaceRoot);
+      relations.push({
+        sourceFileId: fileId,
+        targetFileId: resolution.targetFileId,
+        relationType: 'IMPORTS',
+        targetKind: resolution.targetKind,
+        confidence: resolution.confidence
+      });
+    }
+
+    for (const classSpec of parsed.classes) {
+      for (const baseExpression of classSpec.bases) {
+        const normalizedBase = this.normalizeBaseExpression(baseExpression);
+        if (!normalizedBase) {
+          continue;
+        }
+
+        const aliasTarget = this.resolveAliasTarget(normalizedBase, aliasTargets);
+        if (aliasTarget) {
+          relations.push({
+            sourceFileId: fileId,
+            targetFileId: aliasTarget.targetFileId,
+            relationType: 'EXTENDS',
+            targetKind: aliasTarget.targetKind,
+            confidence: aliasTarget.confidence
+          });
+          continue;
+        }
+
+        const directResolution = this.resolveModuleReference(normalizedBase, filePath, workspaceRoot);
+        if (directResolution.targetKind === 'workspace') {
+          relations.push({
+            sourceFileId: fileId,
+            targetFileId: directResolution.targetFileId,
+            relationType: 'EXTENDS',
+            targetKind: directResolution.targetKind,
+            confidence: directResolution.confidence
+          });
+          continue;
+        }
+
+        relations.push({
+          sourceFileId: fileId,
+          targetFileId: `symbol:${normalizedBase}`,
+          relationType: 'EXTENDS',
+          targetKind: 'unresolved',
+          confidence: 0.5
+        });
+      }
+    }
+
+    return relations;
+  }
+
+  private buildAliasTargets(
+    imports: PythonAstImportSpec[],
+    filePath: string,
+    workspaceRoot: string
+  ): Map<string, ResolvedTarget> {
+    const aliasTargets = new Map<string, ResolvedTarget>();
+
+    for (const importSpec of imports) {
+      const resolution = this.resolveAstImportSpec(importSpec, filePath, workspaceRoot);
+      const keys = this.getAliasKeys(importSpec);
+
+      for (const key of keys) {
+        if (!key) {
+          continue;
+        }
+
+        if (!aliasTargets.has(key) || aliasTargets.get(key)?.targetKind !== 'workspace') {
+          aliasTargets.set(key, resolution);
+        }
+      }
+    }
+
+    return aliasTargets;
+  }
+
+  private getAliasKeys(importSpec: PythonAstImportSpec): string[] {
+    if (importSpec.kind === 'import') {
+      const terminalSegment = importSpec.module.split('.').filter(Boolean).pop();
+      return [importSpec.alias, terminalSegment].filter((value): value is string => Boolean(value));
+    }
+
+    return [importSpec.alias, importSpec.importedName].filter((value): value is string => Boolean(value) && value !== '*');
+  }
+
+  private resolveAliasTarget(normalizedBase: string, aliasTargets: Map<string, ResolvedTarget>): ResolvedTarget | null {
+    const segments = normalizedBase.split('.').filter(Boolean);
+    const aliasCandidate = segments[0];
+
+    if (aliasCandidate && aliasTargets.has(aliasCandidate)) {
+      return aliasTargets.get(aliasCandidate) ?? null;
+    }
+
+    if (aliasTargets.has(normalizedBase)) {
+      return aliasTargets.get(normalizedBase) ?? null;
+    }
+
+    return null;
+  }
+
+  private resolveAstImportSpec(importSpec: PythonAstImportSpec, filePath: string, workspaceRoot: string): ResolvedTarget {
+    if (importSpec.kind === 'import') {
+      return this.resolveModuleReference(importSpec.module, filePath, workspaceRoot);
+    }
+
+    const relativePrefix = '.'.repeat(importSpec.level || 0);
+    const baseModule = importSpec.module ? `${relativePrefix}${importSpec.module}` : relativePrefix;
+
+    const candidateModules: string[] = [];
+    if (importSpec.isStar) {
+      candidateModules.push(baseModule || importSpec.module);
+    } else {
+      if (importSpec.importedName) {
+        candidateModules.push(baseModule ? `${baseModule}.${importSpec.importedName}` : `${relativePrefix}${importSpec.importedName}`);
+        candidateModules.push(importSpec.importedName);
+      }
+      candidateModules.push(baseModule);
+    }
+
+    for (const candidateModule of candidateModules.filter(Boolean)) {
+      const resolution = this.resolveModuleReference(candidateModule, filePath, workspaceRoot);
+      if (resolution.targetKind === 'workspace') {
+        return resolution;
+      }
+    }
+
+    const fallbackModule = candidateModules.find(Boolean) || importSpec.importedName || importSpec.module || 'unknown';
+    if (fallbackModule.startsWith('.')) {
+      return {
+        targetFileId: `unresolved:${fallbackModule}`,
+        targetKind: 'unresolved',
+        confidence: 0.4
+      };
+    }
+
+    return {
+      targetFileId: `external:${fallbackModule}`,
+      targetKind: 'external',
+      confidence: 0.6
+    };
+  }
+
+  private resolveModuleReference(moduleName: string, sourceFilePath: string, workspaceRoot: string): ResolvedTarget {
+    const candidates = this.buildImportCandidates(moduleName, sourceFilePath, workspaceRoot);
+
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return {
+          targetFileId: this.toFileId(candidate, workspaceRoot),
+          targetKind: 'workspace',
+          confidence: 1
+        };
+      }
+    }
+
+    if (moduleName.startsWith('.')) {
+      return {
+        targetFileId: `unresolved:${moduleName}`,
+        targetKind: 'unresolved',
+        confidence: 0.4
+      };
+    }
+
+    return {
+      targetFileId: `external:${moduleName}`,
+      targetKind: 'external',
+      confidence: 0.6
+    };
+  }
+
+  private normalizeBaseExpression(baseExpression: string): string {
+    return baseExpression
+      .replace(/\s+/g, '')
+      .replace(/\((.*)\)$/g, '$1')
+      .replace(/[\[(].*$/, (value) => {
+        const bracketIndex = value.indexOf('[');
+        const parenIndex = value.indexOf('(');
+        const cutIndex = [bracketIndex, parenIndex]
+          .filter((index) => index >= 0)
+          .sort((a, b) => a - b)[0];
+        return cutIndex >= 0 ? value.slice(0, cutIndex) : value;
+      })
+      .trim();
   }
 
   private splitLogicalStatements(fileContent: string): string[] {

@@ -70,20 +70,20 @@ export function activate(context: vscode.ExtensionContext) {
   );
 
     vscode.window.onDidChangeActiveTextEditor(() => {
-      if (provider.hasView) {
+      if (provider.hasAnyView) {
         provider.update();
       }
     });
 
     vscode.workspace.onDidChangeTextDocument(() => {
-      if (provider.hasView) {
+      if (provider.hasAnyView) {
         provider.update();
       }
     });
     
   context.subscriptions.push(
     vscode.commands.registerCommand('lineCounterView.openSettings', () => {
-      if (provider.hasView) {
+      if (provider.hasAnyView) {
         provider.openSettings();
       }
     })
@@ -103,7 +103,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('lineCounterView.navigatePrevious', () => {
-      if (provider.hasView) {
+      if (provider.hasAnyView) {
         provider.navigateFile('prev');
       }
     })
@@ -111,7 +111,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('lineCounterView.navigateNext', () => {
-      if (provider.hasView) {
+      if (provider.hasAnyView) {
         provider.navigateFile('next');
       }
     })
@@ -119,7 +119,7 @@ export function activate(context: vscode.ExtensionContext) {
   
   context.subscriptions.push(
     vscode.commands.registerCommand('chontaduro.updateAIMetrics', () => {
-      if (provider.hasView) {
+      if (provider.hasAnyView) {
         provider.update();
       }
     })
@@ -134,6 +134,12 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('chontaduro.cancelWorkspaceAnalysis', () => {
       provider.cancelWorkspaceAnalysis();
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('chontaduro.openDashboardTab', () => {
+      provider.openDashboardEditorTab();
     })
   );
 }
@@ -170,6 +176,9 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   private graphViewStateStorage: GraphViewStateStorage;
   private workspaceAnalysisCancellation?: vscode.CancellationTokenSource;
   private workspaceAnalysisRunning = false;
+  private editorPanel?: vscode.WebviewPanel;
+  private readonly webviewTargets = new Set<vscode.Webview>();
+  private currentMessageWebview?: vscode.Webview;
 
   constructor(
     private readonly _extensionUri: vscode.Uri,
@@ -185,6 +194,10 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
   public get hasView(): boolean {
     return !!this._view;
+  }
+
+  public get hasAnyView(): boolean {
+    return !!this._view || !!this.editorPanel;
   }
 
   private messageHandlerRegistry = new MessageHandlerRegistry();
@@ -220,18 +233,65 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     _token: vscode.CancellationToken
   ) {
     this._view = webviewView;
-    webviewView.webview.options = { enableScripts: true };
+    webviewView.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [vscode.Uri.joinPath(this._extensionUri, 'media')]
+    };
 
     if (this.messageHandlerRegistry.getRegisteredCommands().length === 0) {
       this.initializeMessageHandlers();
     }
 
-    webviewView.webview.onDidReceiveMessage(message => {
-      output.appendLine(`Received message from webview: ${message.command}`);
-      
-      if (!this.messageHandlerRegistry.dispatch(message, this)) {
-        output.appendLine(`No handler registered for command: ${message.command}`);
+    this.webviewTargets.add(webviewView.webview);
+    const messageDisposable = webviewView.webview.onDidReceiveMessage((message) => {
+      this.handleWebviewMessage(message, webviewView.webview);
+    });
+    const disposeDisposable = webviewView.onDidDispose(() => {
+      this.webviewTargets.delete(webviewView.webview);
+      if (this._view === webviewView) {
+        this._view = undefined;
       }
+      messageDisposable.dispose();
+    });
+
+    this.extensionContext.subscriptions.push(messageDisposable, disposeDisposable);
+
+    this.loadProjectFiles().then(() => {
+      this.update();
+    });
+  }
+
+  public openDashboardEditorTab(): void {
+    if (this.editorPanel) {
+      this.editorPanel.reveal(vscode.ViewColumn.Active);
+      this.update();
+      return;
+    }
+
+    const panel = vscode.window.createWebviewPanel(
+      'chontaduroDashboard',
+      'Chontaduro Dashboard',
+      vscode.ViewColumn.Active,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [vscode.Uri.joinPath(this._extensionUri, 'media')]
+      }
+    );
+
+    this.editorPanel = panel;
+    this.webviewTargets.add(panel.webview);
+
+    const messageDisposable = panel.webview.onDidReceiveMessage((message) => {
+      this.handleWebviewMessage(message, panel.webview);
+    });
+
+    panel.onDidDispose(() => {
+      this.webviewTargets.delete(panel.webview);
+      if (this.editorPanel === panel) {
+        this.editorPanel = undefined;
+      }
+      messageDisposable.dispose();
     });
 
     this.loadProjectFiles().then(() => {
@@ -239,12 +299,40 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     });
   }
 
+  public postMessageToCurrentWebview(message: any): void {
+    if (this.currentMessageWebview) {
+      this.currentMessageWebview.postMessage(message);
+      return;
+    }
+
+    this.postMessageToAllWebviews(message);
+  }
+
+  private postMessageToAllWebviews(message: any): void {
+    for (const webview of this.webviewTargets) {
+      webview.postMessage(message);
+    }
+  }
+
+  private handleWebviewMessage(message: any, sourceWebview: vscode.Webview): void {
+    output.appendLine(`Received message from webview: ${message.command}`);
+
+    this.currentMessageWebview = sourceWebview;
+    try {
+      if (!this.messageHandlerRegistry.dispatch(message, this)) {
+        output.appendLine(`No handler registered for command: ${message.command}`);
+      }
+    } finally {
+      this.currentMessageWebview = undefined;
+    }
+  }
+
   private async loadProjectFiles() {
     await this.navigationManager.loadProjectFiles();
   }
 
   public update() {
-    if (!this._view) {
+    if (this.webviewTargets.size === 0) {
       return;
     }
     
@@ -269,25 +357,36 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
       this.jsonlManager = new MetricsJSONLManager(metrics, output);
       const processedFilesCount = this.jsonlManager.getProcessedFilesCount();
 
-      this.metricsRenderer.renderMetrics(
-        document,
-        metrics,
-        this._view!,
-        fileName,
-        processedFilesCount,
-        isLoading
-      );
+      if (this._view) {
+        this.metricsRenderer.renderMetrics(
+          document,
+          metrics,
+          { webview: this._view.webview },
+          fileName,
+          processedFilesCount,
+          isLoading
+        );
+      }
+
+      if (this.editorPanel) {
+        this.metricsRenderer.renderMetrics(
+          document,
+          metrics,
+          { webview: this.editorPanel.webview },
+          fileName,
+          processedFilesCount,
+          isLoading
+        );
+      }
       
       setTimeout(() => {
-        if (this._view) {
-          output.appendLine(`Sending language info: ${languageInfo.name}, ${languageInfo.icon}, ${languageInfo.color}`);
-          this._view.webview.postMessage({
-            command: 'setLanguageInfo',
-            name: languageInfo.name,
-            icon: languageInfo.icon,
-            color: languageInfo.color
-          });
-        }
+        output.appendLine(`Sending language info: ${languageInfo.name}, ${languageInfo.icon}, ${languageInfo.color}`);
+        this.postMessageToAllWebviews({
+          command: 'setLanguageInfo',
+          name: languageInfo.name,
+          icon: languageInfo.icon,
+          color: languageInfo.color
+        });
       }, 100); 
     });
   }
@@ -349,24 +448,24 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   
   public openSettings() {
     output.appendLine('openSettings method called');
-    
-    if (!this._view) {
+
+    if (this.webviewTargets.size === 0) {
       output.appendLine('No view available');
       return;
     }
     
     output.appendLine('Sending openSettings message to webview');
-    this._view.webview.postMessage({ command: 'openSettings' });
+    this.postMessageToAllWebviews({ command: 'openSettings' });
   }
   
   public sendSettings() {
-    if (!this._view) return;
+    if (this.webviewTargets.size === 0) return;
     
     const config = vscode.workspace.getConfiguration('lineCounter');
     const apiKey = config.get<string>('openai.apiKey') || '';
     const model = config.get<string>('openai.model') || 'gpt-3.5-turbo';
     
-    this._view.webview.postMessage({
+    this.postMessageToCurrentWebview({
       command: 'setSettings',
       settings: {
         apiKey,
@@ -417,9 +516,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     this.workspaceAnalysisRunning = true;
     this.workspaceAnalysisCancellation = new vscode.CancellationTokenSource();
 
-    if (this._view) {
-      this._view.webview.postMessage({ command: 'workspaceAnalysisStarted' });
-    }
+    this.postMessageToAllWebviews({ command: 'workspaceAnalysisStarted' });
 
     try {
       const summary = await vscode.window.withProgress(
@@ -441,14 +538,12 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
                 increment: total > 0 ? (100 / total) : 0
               });
 
-              if (this._view) {
-                this._view.webview.postMessage({
-                  command: 'workspaceAnalysisProgress',
-                  current,
-                  total,
-                  filePath
-                });
-              }
+              this.postMessageToAllWebviews({
+                command: 'workspaceAnalysisProgress',
+                current,
+                total,
+                filePath
+              });
             }
           );
 
@@ -457,36 +552,28 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
       );
 
       if (this.workspaceAnalysisCancellation?.token.isCancellationRequested) {
-        if (this._view) {
-          this._view.webview.postMessage({ command: 'workspaceAnalysisCanceled' });
-        }
+        this.postMessageToAllWebviews({ command: 'workspaceAnalysisCanceled' });
         vscode.window.showInformationMessage('Workspace analysis canceled.');
         return;
       }
 
-      if (this._view) {
-        this._view.webview.postMessage({
-          command: 'workspaceAnalysisCompleted',
-          summary
-        });
-      }
+      this.postMessageToAllWebviews({
+        command: 'workspaceAnalysisCompleted',
+        summary
+      });
 
       vscode.window.showInformationMessage(
         `Workspace analysis completed. Files analyzed: ${summary.meta.filesAnalyzed}, skipped: ${summary.meta.filesSkipped}, failed: ${summary.meta.filesFailed}`
       );
     } catch (error: any) {
       if (this.workspaceAnalysisCancellation?.token.isCancellationRequested) {
-        if (this._view) {
-          this._view.webview.postMessage({ command: 'workspaceAnalysisCanceled' });
-        }
+        this.postMessageToAllWebviews({ command: 'workspaceAnalysisCanceled' });
         vscode.window.showInformationMessage('Workspace analysis canceled.');
       } else {
-        if (this._view) {
-          this._view.webview.postMessage({
-            command: 'workspaceAnalysisFailed',
-            error: error?.message ?? String(error)
-          });
-        }
+        this.postMessageToAllWebviews({
+          command: 'workspaceAnalysisFailed',
+          error: error?.message ?? String(error)
+        });
         vscode.window.showErrorMessage(`Workspace analysis failed: ${error?.message ?? String(error)}`);
       }
     } finally {
@@ -502,20 +589,20 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
   public async loadWorkspaceGraph(): Promise<void> {
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-    if (!workspaceFolder || !this._view) {
+    if (!workspaceFolder) {
       return;
     }
 
     try {
       const graphQueryService = new GraphQueryService(workspaceFolder.uri.fsPath);
       const snapshot = graphQueryService.loadLatestSnapshot();
-      this._view.webview.postMessage({
+      this.postMessageToCurrentWebview({
         command: 'workspaceGraphLoaded',
         snapshot
       });
       output.appendLine(`graphLoaded runId=${snapshot.runId} nodes=${snapshot.nodes.length} edges=${snapshot.edges.length}`);
     } catch (error: any) {
-      this._view.webview.postMessage({
+      this.postMessageToCurrentWebview({
         command: 'workspaceGraphLoadFailed',
         error: error?.message ?? String(error)
       });
@@ -524,20 +611,20 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   }
 
   public async openGraphNodeFile(filePath: string): Promise<void> {
-    if (!this._view) {
+    if (this.webviewTargets.size === 0) {
       return;
     }
 
     try {
       const doc = await vscode.workspace.openTextDocument(filePath);
       await vscode.window.showTextDocument(doc, { preview: false });
-      this._view.webview.postMessage({
+      this.postMessageToCurrentWebview({
         command: 'graphNodeOpenResult',
         ok: true
       });
       output.appendLine(`nodeOpened path=${filePath}`);
     } catch (error: any) {
-      this._view.webview.postMessage({
+      this.postMessageToCurrentWebview({
         command: 'graphNodeOpenResult',
         ok: false,
         error: error?.message ?? String(error)
@@ -550,12 +637,12 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   }
 
   public async loadGraphViewState(): Promise<void> {
-    if (!this._view) {
+    if (this.webviewTargets.size === 0) {
       return;
     }
 
     const state = this.graphViewStateStorage.load();
-    this._view.webview.postMessage({
+    this.postMessageToCurrentWebview({
       command: 'graphViewStateLoaded',
       state
     });

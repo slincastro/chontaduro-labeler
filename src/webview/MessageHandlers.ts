@@ -10,6 +10,7 @@ export interface ILineCountViewProvider {
   navigationManager: any;
   needsRefactoring: boolean;
   currentLanguageInfo?: any;
+  postMessageToCurrentWebview(message: any): void;
   update(): void;
   navigateFile(direction: 'next' | 'prev'): Promise<void>;
   openCsvFile(): void; // For backward compatibility
@@ -54,8 +55,8 @@ export class ToggleRefactoringHandler implements MessageHandler {
  */
 export class WebviewReadyHandler implements MessageHandler {
   handle(message: any, provider: ILineCountViewProvider): boolean {
-    if (provider.currentLanguageInfo && provider._view) {
-      provider._view.webview.postMessage({
+    if (provider.currentLanguageInfo) {
+      provider.postMessageToCurrentWebview({
         command: 'setLanguageInfo',
         name: provider.currentLanguageInfo.name,
         icon: provider.currentLanguageInfo.icon,

@@ -3,6 +3,10 @@ import { Metric, MetricResult } from '../Metric';
 import { HighlightManager } from '../../highlight/HighlightManager';
 import { Webview } from '../../webview/view';
 
+interface WebviewHost {
+    webview: vscode.Webview;
+}
+
 export class MetricsRenderer {
     private highlightManager: HighlightManager;
     private output: vscode.OutputChannel;
@@ -18,7 +22,7 @@ export class MetricsRenderer {
     public renderMetrics(
         document: vscode.TextDocument,
         metrics: Metric[],
-        webview: vscode.WebviewView,
+        host: WebviewHost,
         fileName: string,
         processedFilesCount: number,
         isLoading: boolean
@@ -133,7 +137,7 @@ export class MetricsRenderer {
                     content += `
                     <div class="ai-metric-loading">
                         <div class="spinner">
-                        <img src="${webview.webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'spinner.svg'))}" alt="Loading..." width="24" height="24" />
+                        <img src="${host.webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'spinner.svg'))}" alt="Loading..." width="24" height="24" />
                         </div>
                         <span>${result.label}</span>
                     </div>
@@ -207,7 +211,7 @@ export class MetricsRenderer {
         content += '</tbody></table>';
         content += '</div>';
 
-        webview.webview.html = this.getHtmlContent(content, fileName, processedFilesCount, webview.webview);
+        host.webview.html = this.getHtmlContent(content, fileName, processedFilesCount, host.webview);
     }
 
     private getHtmlContent(content: string, title: string, processedFilesCount: number = 0, webview: vscode.Webview): string {

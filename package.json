@@ -55,6 +55,11 @@
         "icon": "$(primitive-square)"
       },
       {
+        "command": "chontaduro.openDashboardTab",
+        "title": "Chontaduro: Open Dashboard Tab",
+        "icon": "$(open-preview)"
+      },
+      {
         "command": "lineCounterView.openSettings",
         "title": "Open Settings",
         "icon": "$(gear)"
@@ -91,6 +96,11 @@
           "command": "chontaduro.analyzeWorkspace",
           "when": "view == lineCounterView",
           "group": "navigation@4"
+        },
+        {
+          "command": "chontaduro.openDashboardTab",
+          "when": "view == lineCounterView",
+          "group": "navigation@5"
         }
       ]
     },
