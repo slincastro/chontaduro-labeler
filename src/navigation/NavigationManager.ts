@@ -1,12 +1,12 @@
 import * as vscode from 'vscode';
-import { MetricsCSVManager } from '../csv/MetricsCSVManager';
+import { MetricsJSONLManager } from '../jsonl/MetricsJSONLManager';
 import { MetricFactory } from '../metrics/MetricFactory';
 import { HighlightManager } from '../highlight/HighlightManager';
 
 export class NavigationManager {
     private files: vscode.Uri[] = [];
     private currentIndex: number = 0;
-    private csvManager: MetricsCSVManager;
+    private jsonlManager: MetricsJSONLManager;
     private needsRefactoring: boolean = false;
     private highlightManager: HighlightManager;
     private output: vscode.OutputChannel;
@@ -16,7 +16,7 @@ export class NavigationManager {
         output: vscode.OutputChannel
     ) {
         const defaultMetrics = MetricFactory.getCommonMetrics();
-        this.csvManager = new MetricsCSVManager(defaultMetrics, output);
+        this.jsonlManager = new MetricsJSONLManager(defaultMetrics, output);
         this.highlightManager = new HighlightManager(this.extensionUri);
         this.output = output;
     }
@@ -66,8 +66,8 @@ export class NavigationManager {
             try {
                 const currentDoc = await vscode.workspace.openTextDocument(currentUri);
                 const metrics = MetricFactory.getMetricsForLanguage(currentDoc.languageId.toLowerCase());
-                this.csvManager = new MetricsCSVManager(metrics, this.output);
-                this.csvManager.saveMetricsToCSV(currentDoc, this.needsRefactoring);
+                this.jsonlManager = new MetricsJSONLManager(metrics, this.output);
+                this.jsonlManager.saveMetricsToJSONL(currentDoc, this.needsRefactoring);
                 
                 this.needsRefactoring = false;
             } catch (error) {
@@ -87,6 +87,6 @@ export class NavigationManager {
     }
 
     public getProcessedFilesCount(): number {
-        return this.csvManager.getProcessedFilesCount();
+        return this.jsonlManager.getProcessedFilesCount();
     }
 }

@@ -14,7 +14,8 @@ export interface ILineCountViewProvider {
   currentLanguageInfo?: any;
   update(): void;
   navigateFile(direction: 'next' | 'prev'): Promise<void>;
-  openCsvFile(): void;
+  openCsvFile(): void; // For backward compatibility
+  openJSONLFile(): void;
   sendSettings(): void;
   saveSettings(settings: { apiKey: string, model: string }): void;
   highlightDuplicatedCode(document: vscode.TextDocument, duplicatedBlocks: { startLine: number, endLine: number, blockId?: string }[]): void;
@@ -62,6 +63,7 @@ export class WebviewReadyHandler implements MessageHandler {
 
 /**
  * Handler for the 'openCsvFile' message
+ * Note: This now opens the JSONL file for backward compatibility
  */
 export class OpenCsvFileHandler implements MessageHandler {
   handle(message: any, provider: ILineCountViewProvider): boolean {

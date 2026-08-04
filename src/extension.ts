@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { StatusBarAlignment } from 'vscode';
-import { MetricsCSVManager } from './csv/MetricsCSVManager';
+import { MetricsJSONLManager } from './jsonl/MetricsJSONLManager';
 import { MetricFactory } from './metrics/MetricFactory';
 import { LanguageDetector, LanguageInfo } from './language/LanguageDetector';
 import { NavigationManager } from './navigation/NavigationManager';
@@ -140,7 +140,7 @@ export function stopLoading() {
 export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineCountViewProvider {
   public _view?: vscode.WebviewView;
   public navigationManager: NavigationManager;
-  public csvManager: MetricsCSVManager;
+  public jsonlManager: MetricsJSONLManager;
   public needsRefactoring: boolean = false;
   public metricsRenderer: MetricsRenderer;
   public currentLanguageInfo?: LanguageInfo;
@@ -148,7 +148,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   constructor(private readonly _extensionUri: vscode.Uri) {
     const defaultMetrics = MetricFactory.getCommonMetrics();
     this.navigationManager = new NavigationManager(this._extensionUri, output);
-    this.csvManager = new MetricsCSVManager(defaultMetrics, output);
+    this.jsonlManager = new MetricsJSONLManager(defaultMetrics, output);
     this.metricsRenderer = new MetricsRenderer(this._extensionUri, output);
   }
 
@@ -221,8 +221,8 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
       
       const metrics = MetricFactory.getMetricsForLanguage(document.languageId.toLowerCase());
       
-      this.csvManager = new MetricsCSVManager(metrics, output);
-      const processedFilesCount = this.csvManager.getProcessedFilesCount();
+      this.jsonlManager = new MetricsJSONLManager(metrics, output);
+      const processedFilesCount = this.jsonlManager.getProcessedFilesCount();
 
       this.metricsRenderer.renderMetrics(
         document,
@@ -248,30 +248,37 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   }
 
 
-  public openCsvFile() {
-    const csvFilePath = this.getCsvFilePath();
+  public openJSONLFile() {
+    const jsonlFilePath = this.getJSONLFilePath();
     
-    if (csvFilePath && fs.existsSync(csvFilePath)) {
-      output.appendLine(`Opening CSV file: ${csvFilePath}`);
+    if (jsonlFilePath && fs.existsSync(jsonlFilePath)) {
+      output.appendLine(`Opening JSONL file: ${jsonlFilePath}`);
       
-      vscode.workspace.openTextDocument(csvFilePath).then(doc => {
+      vscode.workspace.openTextDocument(jsonlFilePath).then(doc => {
         vscode.window.showTextDocument(doc);
       }, (error: Error) => {
-        output.appendLine(`Error opening CSV file: ${error}`);
-        vscode.window.showErrorMessage(`Failed to open CSV file: ${error.message}`);
+        output.appendLine(`Error opening JSONL file: ${error}`);
+        vscode.window.showErrorMessage(`Failed to open JSONL file: ${error.message}`);
       });
     } else {
-      output.appendLine('CSV file not found');
-      vscode.window.showWarningMessage('CSV file not found or not yet created.');
+      output.appendLine('JSONL file not found');
+      vscode.window.showWarningMessage('JSONL file not found or not yet created.');
     }
   }
   
-  private getCsvFilePath(): string | null {
+  /**
+   * For backward compatibility - opens the JSONL file
+   */
+  public openCsvFile() {
+    this.openJSONLFile();
+  }
+  
+  private getJSONLFilePath(): string | null {
 
     const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
     if (workspaceFolder) {
       const metricsDir = path.join(workspaceFolder.uri.fsPath, 'metrics-data');
-      return path.join(metricsDir, 'metrics.csv');
+      return path.join(metricsDir, 'metrics.jsonl');
     }
     return null;
   }
