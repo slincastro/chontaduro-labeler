@@ -18,6 +18,7 @@
     minMetricName: '',
     minMetricValue: 0,
     searchText: '',
+    excludeTestFiles: false,
     selectedNodeId: undefined,
     selectedEdgeId: undefined,
     zoom: 1,
@@ -703,6 +704,7 @@
     const metricNameEl = document.getElementById('metricFilterName');
     const metricValueEl = document.getElementById('metricFilterValue');
     const searchEl = document.getElementById('graphSearchInput');
+    const excludeTestsEl = document.getElementById('excludeTestFiles');
 
     if (relationTypes) {
       graphState.relationTypes = relationTypes;
@@ -716,6 +718,9 @@
     if (searchEl) {
       graphState.searchText = (searchEl.value || '').trim().toLowerCase();
     }
+    if (excludeTestsEl) {
+      graphState.excludeTestFiles = Boolean(excludeTestsEl.checked);
+    }
   }
 
   function applyControlsFromGraphState() {
@@ -725,12 +730,28 @@
     const metricName = document.getElementById('metricFilterName');
     const metricValue = document.getElementById('metricFilterValue');
     const searchInput = document.getElementById('graphSearchInput');
+    const excludeTests = document.getElementById('excludeTestFiles');
 
     if (importsCheck) importsCheck.checked = relationTypes.includes('IMPORTS');
     if (extendsCheck) extendsCheck.checked = relationTypes.includes('EXTENDS');
     if (metricName) metricName.value = graphState.minMetricName || '';
     if (metricValue) metricValue.value = String(graphState.minMetricValue || 0);
     if (searchInput) searchInput.value = graphState.searchText || '';
+    if (excludeTests) excludeTests.checked = Boolean(graphState.excludeTestFiles);
+  }
+
+  function isTestFilePath(filePath) {
+    const normalizedPath = String(filePath || '').toLowerCase().replace(/\\/g, '/');
+    const segments = normalizedPath.split('/').filter(Boolean);
+    const testDirs = new Set(['test', 'tests', '__tests__', 'spec', 'specs']);
+    const fileName = segments[segments.length - 1] || '';
+    const matchesTestDir = segments.some((segment) => testDirs.has(segment));
+    const matchesTestFileName = /^test_.*\.py$/.test(fileName)
+      || /^.*_test\.py$/.test(fileName)
+      || /^.*_tests\.py$/.test(fileName)
+      || fileName === 'conftest.py';
+
+    return matchesTestDir || matchesTestFileName;
   }
 
   function populateMetricFilterOptions() {
@@ -793,6 +814,10 @@
 
     const candidateNodes = new Map();
     for (const node of graphSnapshot.nodes) {
+      if (graphState.excludeTestFiles && isTestFilePath(node.filePath || node.id)) {
+        continue;
+      }
+
       const textMatch = !searchText
         || (node.label || '').toLowerCase().includes(searchText)
         || (node.filePath || '').toLowerCase().includes(searchText)
@@ -1023,8 +1048,22 @@
     }
   }
 
+  function resetGraphSelectionAndView() {
+    graphState.selectedNodeId = undefined;
+    graphState.selectedEdgeId = undefined;
+    graphState.zoom = 1;
+    graphState.panX = 0;
+    graphState.panY = 0;
+
+    const details = document.getElementById('graphDetailsBody');
+    if (details) {
+      details.textContent = 'Select a node or edge.';
+    }
+  }
+
   function applyGraphFilters() {
     updateGraphStateFromControls();
+    resetGraphSelectionAndView();
     persistGraphViewState();
 
     if (!graphSnapshot) {
@@ -1038,6 +1077,7 @@
     graphState.minMetricName = '';
     graphState.minMetricValue = 0;
     graphState.searchText = '';
+    graphState.excludeTestFiles = false;
     applyControlsFromGraphState();
     applyGraphFilters();
   }
@@ -1127,6 +1167,7 @@
         minMetricName: graphState.minMetricName,
         minMetricValue: graphState.minMetricValue,
         searchText: graphState.searchText,
+        excludeTestFiles: graphState.excludeTestFiles,
         selectedNodeId: graphState.selectedNodeId,
         zoom: graphState.zoom,
         panX: graphState.panX,

@@ -6,6 +6,7 @@ export interface GraphViewState {
   minMetricName?: string;
   minMetricValue?: number;
   searchText?: string;
+  excludeTestFiles?: boolean;
   selectedNodeId?: string;
   zoom?: number;
   panX?: number;
@@ -23,7 +24,8 @@ export class GraphViewStateStorage {
       relationTypes: ['IMPORTS', 'EXTENDS'],
       minMetricName: '',
       minMetricValue: 0,
-      searchText: ''
+      searchText: '',
+      excludeTestFiles: false
     });
   }
 

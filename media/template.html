@@ -50,6 +50,11 @@
     <label class="graph-filter-label" for="graphSearchInput">Search</label>
     <input id="graphSearchInput" class="graph-input" type="text" placeholder="file name or path" oninput="applyGraphFilters()" />
 
+    <label class="graph-filter-label">Scope</label>
+    <div class="graph-filter-group">
+      <label><input type="checkbox" id="excludeTestFiles" onchange="applyGraphFilters()" /> Exclude test files</label>
+    </div>
+
     <div class="graph-actions">
       <button class="graph-btn" onclick="resetGraphFilters()">Reset Filters</button>
     </div>

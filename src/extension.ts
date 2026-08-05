@@ -312,16 +312,42 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
   public postMessageToCurrentWebview(message: any): void {
     if (this.currentMessageWebview) {
-      this.currentMessageWebview.postMessage(message);
-      return;
+      const sent = this.tryPostMessage(this.currentMessageWebview, message);
+      if (sent) {
+        return;
+      }
     }
 
     this.postMessageToAllWebviews(message);
   }
 
-  private postMessageToAllWebviews(message: any): void {
-    for (const webview of this.webviewTargets) {
+  private tryPostMessage(webview: vscode.Webview, message: any): boolean {
+    try {
       webview.postMessage(message);
+      return true;
+    } catch (error: any) {
+      this.webviewTargets.delete(webview);
+
+      if (this._view?.webview === webview) {
+        this._view = undefined;
+      }
+
+      if (this.editorPanel?.webview === webview) {
+        this.editorPanel = undefined;
+      }
+
+      if (this.currentMessageWebview === webview) {
+        this.currentMessageWebview = undefined;
+      }
+
+      output.appendLine(`Skipped disposed webview target: ${error?.message ?? String(error)}`);
+      return false;
+    }
+  }
+
+  private postMessageToAllWebviews(message: any): void {
+    for (const webview of Array.from(this.webviewTargets)) {
+      this.tryPostMessage(webview, message);
     }
   }
 
@@ -455,7 +481,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     this.needsRefactoring = false;
     
     if (this._view) {
-      this._view.webview.postMessage({ command: 'resetRefactoringCheckbox' });
+      this.tryPostMessage(this._view.webview, { command: 'resetRefactoringCheckbox' });
     }
     
     this.update();
