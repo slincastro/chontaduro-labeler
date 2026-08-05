@@ -109,6 +109,25 @@
     }
   }
 
+  function centerGraphOnNode(nodeId, filteredGraph) {
+    const viewport = document.getElementById('graphViewport');
+    if (!viewport || !nodeId || !filteredGraph?.nodes?.length) {
+      return;
+    }
+
+    const width = viewport.clientWidth || 600;
+    const height = viewport.clientHeight || 370;
+    const positions = computeNodePositions(filteredGraph.nodes, width, height);
+    const targetPos = positions.get(nodeId);
+    if (!targetPos) {
+      return;
+    }
+
+    const zoom = graphState.zoom || 1;
+    graphState.panX = (width / 2) - (targetPos.x * zoom);
+    graphState.panY = (height / 2) - (targetPos.y * zoom);
+  }
+
   function selectGraphNodeFromChart(nodeId) {
     if (!nodeId || !graphSnapshot) {
       return;
@@ -124,6 +143,7 @@
 
     graphState.selectedNodeId = node.id;
     graphState.selectedEdgeId = undefined;
+    centerGraphOnNode(node.id, filteredGraph);
     showNodeDetails(node, filteredGraph);
     persistGraphViewState();
     renderGraph(false);

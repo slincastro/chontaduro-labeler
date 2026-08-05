@@ -551,12 +551,12 @@
 
 .mini-point-clickable{
   cursor:pointer;
-  transition:transform .12s ease, opacity .12s ease;
+  transition:opacity .12s ease, filter .12s ease;
 }
 
 .mini-point-clickable:hover{
   opacity:1;
-  transform:scale(1.18);
+  filter:brightness(1.08);
 }
 
 .mini-iqr-band{
