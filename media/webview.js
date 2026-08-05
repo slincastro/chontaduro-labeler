@@ -109,6 +109,345 @@
     }
   }
 
+  function selectGraphNodeFromChart(nodeId) {
+    if (!nodeId || !graphSnapshot) {
+      return;
+    }
+
+    const filteredGraph = getFilteredGraph();
+    const node = filteredGraph.nodes.find((item) => item.id === nodeId)
+      || graphSnapshot.nodes.find((item) => item.id === nodeId);
+    if (!node) {
+      updateGraphStatus('The selected chart point is outside the current graph filter.');
+      return;
+    }
+
+    graphState.selectedNodeId = node.id;
+    graphState.selectedEdgeId = undefined;
+    showNodeDetails(node, filteredGraph);
+    persistGraphViewState();
+    renderGraph(false);
+  }
+
+  function quantile(sortedValues, q) {
+    if (!sortedValues.length) {
+      return 0;
+    }
+    const index = (sortedValues.length - 1) * q;
+    const lower = Math.floor(index);
+    const upper = Math.ceil(index);
+    if (lower === upper) {
+      return sortedValues[lower];
+    }
+    const weight = index - lower;
+    return sortedValues[lower] * (1 - weight) + sortedValues[upper] * weight;
+  }
+
+  function mean(values) {
+    if (!values.length) {
+      return 0;
+    }
+    return values.reduce((sum, value) => sum + value, 0) / values.length;
+  }
+
+  function stdDev(values, avg) {
+    if (values.length <= 1) {
+      return 0;
+    }
+    const variance = values.reduce((sum, value) => sum + ((value - avg) ** 2), 0) / values.length;
+    return Math.sqrt(variance);
+  }
+
+  function buildHistogram(values, binCount = 8) {
+    if (!values.length) {
+      return [];
+    }
+    const minValue = Math.min(...values);
+    const maxValue = Math.max(...values);
+    if (minValue === maxValue) {
+      return [{ start: minValue, end: maxValue, count: values.length }];
+    }
+
+    const width = (maxValue - minValue) / binCount;
+    const bins = Array.from({ length: binCount }, (_, index) => ({
+      start: minValue + (index * width),
+      end: minValue + ((index + 1) * width),
+      count: 0
+    }));
+
+    for (const value of values) {
+      const rawIndex = Math.floor((value - minValue) / width);
+      const safeIndex = Math.min(binCount - 1, Math.max(0, rawIndex));
+      bins[safeIndex].count += 1;
+    }
+
+    return bins;
+  }
+
+  function buildDensity(values, samples = 24) {
+    if (!values.length) {
+      return [];
+    }
+    const minValue = Math.min(...values);
+    const maxValue = Math.max(...values);
+    const avg = mean(values);
+    const sigma = stdDev(values, avg) || 1;
+    const bandwidth = Math.max(sigma * 0.6, (maxValue - minValue || 1) / 10, 0.5);
+    const points = [];
+
+    for (let index = 0; index < samples; index++) {
+      const t = samples === 1 ? 0 : index / (samples - 1);
+      const x = minValue + ((maxValue - minValue || 1) * t);
+      let y = 0;
+      for (const value of values) {
+        const z = (x - value) / bandwidth;
+        y += Math.exp(-0.5 * z * z);
+      }
+      points.push({ x, y });
+    }
+
+    return points;
+  }
+
+  function computeSelectedMetricStats(samples) {
+    const values = samples.map((sample) => sample.value);
+    const sorted = [...values].sort((a, b) => a - b);
+    const minValue = sorted[0] ?? 0;
+    const maxValue = sorted[sorted.length - 1] ?? 0;
+    const q1 = quantile(sorted, 0.25);
+    const median = quantile(sorted, 0.5);
+    const q3 = quantile(sorted, 0.75);
+    const avg = mean(values);
+    const sigma = stdDev(values, avg);
+    const iqr = q3 - q1;
+    const lowerFence = q1 - (1.5 * iqr);
+    const upperFence = q3 + (1.5 * iqr);
+    const enriched = samples.map((sample, index) => {
+      const zScore = sigma > 0 ? (sample.value - avg) / sigma : 0;
+      const isOutlier = sample.value < lowerFence || sample.value > upperFence;
+      return {
+        ...sample,
+        zScore,
+        isOutlier,
+        jitter: (((index % 5) - 2) * 0.18)
+      };
+    });
+
+    return {
+      values,
+      sorted,
+      minValue,
+      maxValue,
+      q1,
+      median,
+      q3,
+      avg,
+      sigma,
+      iqr,
+      lowerFence,
+      upperFence,
+      samples: enriched,
+      outliers: enriched.filter((sample) => sample.isOutlier),
+      histogram: buildHistogram(values, 8),
+      density: buildDensity(values, 24)
+    };
+  }
+
+  function valueScale(value, minValue, maxValue, start, end) {
+    if (minValue === maxValue) {
+      return (start + end) / 2;
+    }
+    return start + (((value - minValue) / (maxValue - minValue)) * (end - start));
+  }
+
+  function miniCard(title, subtitle, content) {
+    return `
+      <section class="graph-metric-chart graph-metric-chart-stat">
+        <div class="graph-metric-chart-header graph-metric-chart-header-stack">
+          <span class="graph-bar-label">${escapeHtml(title)}</span>
+          <span class="graph-bar-value">${escapeHtml(subtitle)}</span>
+        </div>
+        <div class="graph-metric-chart-body graph-metric-chart-body-stat">${content}</div>
+      </section>
+    `;
+  }
+
+  function chartPointAttributes(sample) {
+    const classes = [sample.isOutlier ? 'mini-point-outlier' : 'mini-point', 'mini-point-clickable'];
+    const title = `${sample.fileLabel}: ${sample.value.toFixed(1)}`;
+    return `class="${classes.join(' ')}" data-node-id="${escapeHtml(sample.nodeId)}" title="${escapeHtml(title)}"`;
+  }
+
+  function renderBoxPlot(stats) {
+    const left = 20;
+    const right = 180;
+    const centerY = 46;
+    const boxTop = 26;
+    const boxHeight = 40;
+    const minX = valueScale(stats.minValue, stats.minValue, stats.maxValue, left, right);
+    const q1X = valueScale(stats.q1, stats.minValue, stats.maxValue, left, right);
+    const medianX = valueScale(stats.median, stats.minValue, stats.maxValue, left, right);
+    const q3X = valueScale(stats.q3, stats.minValue, stats.maxValue, left, right);
+    const maxX = valueScale(stats.maxValue, stats.minValue, stats.maxValue, left, right);
+
+    return `
+      <svg viewBox="0 0 200 92" class="graph-mini-svg" role="img" aria-label="Box plot">
+        <line x1="${minX}" y1="${centerY}" x2="${q1X}" y2="${centerY}" class="mini-stroke" />
+        <line x1="${q3X}" y1="${centerY}" x2="${maxX}" y2="${centerY}" class="mini-stroke" />
+        <rect x="${q1X}" y="${boxTop}" width="${Math.max(2, q3X - q1X)}" height="${boxHeight}" class="mini-box" />
+        <line x1="${medianX}" y1="${boxTop}" x2="${medianX}" y2="${boxTop + boxHeight}" class="mini-median" />
+        <line x1="${minX}" y1="${boxTop + 8}" x2="${minX}" y2="${boxTop + boxHeight - 8}" class="mini-stroke" />
+        <line x1="${maxX}" y1="${boxTop + 8}" x2="${maxX}" y2="${boxTop + boxHeight - 8}" class="mini-stroke" />
+      </svg>
+    `;
+  }
+
+  function renderViolinPlot(stats) {
+    const density = stats.density;
+    if (!density.length) {
+      return '<div class="graph-chart-empty">No density available.</div>';
+    }
+    const maxDensity = Math.max(...density.map((point) => point.y), 1);
+    const points = density.map((point) => {
+      const y = valueScale(point.x, stats.minValue, stats.maxValue, 82, 10);
+      const halfWidth = (point.y / maxDensity) * 34;
+      return { leftX: 100 - halfWidth, rightX: 100 + halfWidth, y };
+    });
+    const leftPath = points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.leftX.toFixed(2)} ${point.y.toFixed(2)}`).join(' ');
+    const rightPath = [...points].reverse().map((point) => `L ${point.rightX.toFixed(2)} ${point.y.toFixed(2)}`).join(' ');
+    return `
+      <svg viewBox="0 0 200 92" class="graph-mini-svg" role="img" aria-label="Violin plot">
+        <path d="${leftPath} ${rightPath} Z" class="mini-violin" />
+        <line x1="100" y1="10" x2="100" y2="82" class="mini-axis-soft" />
+      </svg>
+    `;
+  }
+
+  function renderHistogram(stats) {
+    const bins = stats.histogram;
+    const maxCount = Math.max(...bins.map((bin) => bin.count), 1);
+    const barWidth = 160 / Math.max(bins.length, 1);
+    return `
+      <svg viewBox="0 0 200 92" class="graph-mini-svg" role="img" aria-label="Histogram">
+        ${bins.map((bin, index) => {
+          const height = (bin.count / maxCount) * 64;
+          const x = 20 + (index * barWidth);
+          const y = 82 - height;
+          return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${Math.max(8, barWidth - 4).toFixed(2)}" height="${height.toFixed(2)}" class="mini-bar" />`;
+        }).join('')}
+      </svg>
+    `;
+  }
+
+  function renderKde(stats) {
+    const density = stats.density;
+    if (!density.length) {
+      return '<div class="graph-chart-empty">No density available.</div>';
+    }
+    const maxDensity = Math.max(...density.map((point) => point.y), 1);
+    const path = density.map((point, index) => {
+      const x = valueScale(point.x, stats.minValue, stats.maxValue, 16, 184);
+      const y = 82 - ((point.y / maxDensity) * 64);
+      return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
+    }).join(' ');
+    return `
+      <svg viewBox="0 0 200 92" class="graph-mini-svg" role="img" aria-label="KDE density">
+        <path d="${path}" class="mini-density" />
+      </svg>
+    `;
+  }
+
+  function renderOutlierScatter(stats) {
+    return `
+      <svg viewBox="0 0 200 92" class="graph-mini-svg" role="img" aria-label="Scatter outliers">
+        ${stats.samples.map((sample, index) => {
+          const x = valueScale(index, 0, Math.max(stats.samples.length - 1, 1), 18, 182);
+          const y = valueScale(sample.value, stats.minValue, stats.maxValue, 82, 10);
+          return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3.2" ${chartPointAttributes(sample)} />`;
+        }).join('')}
+      </svg>
+    `;
+  }
+
+  function renderJitterPlot(stats) {
+    return `
+      <svg viewBox="0 0 200 92" class="graph-mini-svg" role="img" aria-label="Jitter plot">
+        ${stats.samples.map((sample) => {
+          const x = 100 + (sample.jitter * 54);
+          const y = valueScale(sample.value, stats.minValue, stats.maxValue, 82, 10);
+          return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3" ${chartPointAttributes(sample)} />`;
+        }).join('')}
+      </svg>
+    `;
+  }
+
+  function renderIqrRangeBar(stats) {
+    const left = 20;
+    const right = 180;
+    const lowerX = valueScale(stats.lowerFence, stats.minValue, stats.maxValue, left, right);
+    const q1X = valueScale(stats.q1, stats.minValue, stats.maxValue, left, right);
+    const q3X = valueScale(stats.q3, stats.minValue, stats.maxValue, left, right);
+    const upperX = valueScale(stats.upperFence, stats.minValue, stats.maxValue, left, right);
+    return `
+      <svg viewBox="0 0 200 92" class="graph-mini-svg" role="img" aria-label="IQR range bar">
+        <line x1="${left}" y1="46" x2="${right}" y2="46" class="mini-axis-soft" />
+        <rect x="${Math.max(left, lowerX)}" y="34" width="${Math.max(2, Math.min(right, upperX) - Math.max(left, lowerX))}" height="24" class="mini-iqr-band" />
+        <rect x="${q1X}" y="28" width="${Math.max(2, q3X - q1X)}" height="36" class="mini-box" />
+      </svg>
+    `;
+  }
+
+  function renderZScoreChart(stats) {
+    const maxAbsZ = Math.max(...stats.samples.map((sample) => Math.abs(sample.zScore)), 2.5);
+    return `
+      <svg viewBox="0 0 200 92" class="graph-mini-svg" role="img" aria-label="Z-score anomalies">
+        <line x1="100" y1="10" x2="100" y2="82" class="mini-axis-soft" />
+        ${stats.samples.map((sample, index) => {
+          const y = valueScale(index, 0, Math.max(stats.samples.length - 1, 1), 12, 80);
+          const x = valueScale(sample.zScore, -maxAbsZ, maxAbsZ, 24, 176);
+          return `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="3.1" ${chartPointAttributes({ ...sample, isOutlier: Math.abs(sample.zScore) >= 2 || sample.isOutlier })} />`;
+        }).join('')}
+      </svg>
+    `;
+  }
+
+  function renderSelectedMetricDashboard(filteredGraph, metricName) {
+    const body = document.getElementById('graphChartsBody');
+    const hint = document.getElementById('graphChartsHint');
+    if (!body || !hint) {
+      return;
+    }
+
+    const samples = (filteredGraph.nodes || [])
+      .map((node) => ({
+        nodeId: node.id,
+        fileLabel: node.label || node.id,
+        value: Number(node.metrics?.[metricName] || 0)
+      }))
+      .filter((sample) => Number.isFinite(sample.value));
+
+    if (samples.length === 0) {
+      body.className = 'graph-charts-body graph-charts-body-selected';
+      body.innerHTML = '<div class="graph-chart-empty">No values found for the selected metric.</div>';
+      hint.textContent = 'No visualizations available for the selected metric.';
+      return;
+    }
+
+    const stats = computeSelectedMetricStats(samples);
+    body.className = 'graph-charts-body graph-charts-body-selected';
+    body.innerHTML = [
+      miniCard('Box Plot', 'quartiles + median', renderBoxPlot(stats)),
+      miniCard('Violin Plot', 'distribution shape', renderViolinPlot(stats)),
+      miniCard('Histogram', 'frequency bins', renderHistogram(stats)),
+      miniCard('KDE Density', 'smoothed density', renderKde(stats)),
+      miniCard('Outlier Scatter', 'highlighted anomalies', renderOutlierScatter(stats)),
+      miniCard('Jitter Plot', 'value spread', renderJitterPlot(stats)),
+      miniCard('IQR Range', 'fences and spread', renderIqrRangeBar(stats)),
+      miniCard('Z-score Anomalies', 'warning accent >= 2', renderZScoreChart(stats))
+    ].join('');
+    hint.textContent = `${metricName} across ${samples.length} visible Python files. Outliers are highlighted in warning orange.`;
+  }
+
   function renderGraphCharts(filteredGraph) {
     const section = document.getElementById('graphChartsSection');
     const body = document.getElementById('graphChartsBody');
@@ -118,13 +457,13 @@
     }
 
     if (graphState.minMetricName) {
-      section.style.display = 'none';
-      body.innerHTML = '';
-      hint.textContent = 'Bar charts are shown when all metrics are selected.';
+      section.style.display = 'block';
+      renderSelectedMetricDashboard(filteredGraph, graphState.minMetricName);
       return;
     }
 
     section.style.display = 'block';
+    body.className = 'graph-charts-body';
 
     const metricSeries = new Map();
     for (const node of filteredGraph.nodes || []) {
@@ -737,6 +1076,23 @@
   document.addEventListener('DOMContentLoaded', () => {
     Array.from(document.getElementsByClassName('collapsible'))
       .forEach(el => el.addEventListener('click', () => toggleCollapsible(el)));
+
+    document.addEventListener('click', (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+
+      const point = target.closest('[data-node-id]');
+      if (!point) {
+        return;
+      }
+
+      const nodeId = point.getAttribute('data-node-id');
+      if (nodeId) {
+        selectGraphNodeFromChart(nodeId);
+      }
+    });
   });
 
   /* ╭────────── Panel de configuración ──────────╮ */

@@ -426,6 +426,15 @@
   padding-right:2px;
 }
 
+.graph-metric-chart-header-stack{
+  flex-direction:column;
+  align-items:flex-start;
+}
+
+.graph-metric-chart-body-stat{
+  overflow:hidden;
+}
+
 .graph-bar-label{
   font-weight:700;
   color:#333;
@@ -481,6 +490,81 @@
   color:#666;
 }
 
+.graph-charts-body-selected{
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+}
+
+.graph-mini-svg{
+  width:100%;
+  height:120px;
+  display:block;
+}
+
+.mini-stroke{
+  stroke:#5c6f82;
+  stroke-width:2;
+}
+
+.mini-axis-soft{
+  stroke:#c7d1db;
+  stroke-width:1.5;
+  stroke-dasharray:3 3;
+}
+
+.mini-box{
+  fill:#cfe5f3;
+  stroke:#2c7fb8;
+  stroke-width:2;
+}
+
+.mini-median{
+  stroke:#12344d;
+  stroke-width:2;
+}
+
+.mini-violin{
+  fill:rgba(44,127,184,.22);
+  stroke:#2c7fb8;
+  stroke-width:1.5;
+}
+
+.mini-bar{
+  fill:#5fb3d9;
+}
+
+.mini-density{
+  fill:none;
+  stroke:#2c7fb8;
+  stroke-width:2.2;
+}
+
+.mini-point{
+  fill:#2c7fb8;
+  opacity:.8;
+}
+
+.mini-point-outlier{
+  fill:#f57c00;
+  stroke:#a34f00;
+  stroke-width:1.2;
+}
+
+.mini-point-clickable{
+  cursor:pointer;
+  transition:transform .12s ease, opacity .12s ease;
+}
+
+.mini-point-clickable:hover{
+  opacity:1;
+  transform:scale(1.18);
+}
+
+.mini-iqr-band{
+  fill:rgba(245,124,0,.18);
+  stroke:#f57c00;
+  stroke-width:1.5;
+}
+
 @media (max-width: 1000px) {
   .graph-layout{
     grid-template-columns:1fr;
@@ -500,6 +584,10 @@
     grid-template-columns:repeat(2, minmax(0, 1fr));
   }
 
+  .graph-charts-body-selected{
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+  }
+
   .graph-file-bar-row{
     grid-template-columns: 1fr;
   }
@@ -507,6 +595,10 @@
 
 @media (max-width: 640px) {
   .graph-charts-body{
+    grid-template-columns:1fr;
+  }
+
+  .graph-charts-body-selected{
     grid-template-columns:1fr;
   }
 }
