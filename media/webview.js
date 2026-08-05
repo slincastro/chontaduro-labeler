@@ -133,8 +133,9 @@
       return;
     }
 
-    const filteredGraph = getFilteredGraph();
-    const node = filteredGraph.nodes.find((item) => item.id === nodeId)
+    const baseFilteredGraph = getBaseFilteredGraph();
+    const focusedGraph = applySelectedNodeFocus(baseFilteredGraph);
+    const node = baseFilteredGraph.nodes.find((item) => item.id === nodeId)
       || graphSnapshot.nodes.find((item) => item.id === nodeId);
     if (!node) {
       updateGraphStatus('The selected chart point is outside the current graph filter.');
@@ -143,8 +144,8 @@
 
     graphState.selectedNodeId = node.id;
     graphState.selectedEdgeId = undefined;
-    centerGraphOnNode(node.id, filteredGraph);
-    showNodeDetails(node, filteredGraph);
+    centerGraphOnNode(node.id, focusedGraph);
+    showNodeDetails(node, focusedGraph);
     persistGraphViewState();
     renderGraph(false);
   }
@@ -778,7 +779,7 @@
     root.setAttribute('transform', `translate(${panX}, ${panY}) scale(${zoom})`);
   }
 
-  function getFilteredGraph() {
+  function getBaseFilteredGraph() {
     if (!graphSnapshot) {
       return { nodes: [], edges: [] };
     }
@@ -815,12 +816,38 @@
       return typeMatch && candidateNodes.has(edge.source) && candidateNodes.has(edge.target);
     });
 
-    const finalNodes = Array.from(candidateNodes.values());
+    return {
+      nodes: Array.from(candidateNodes.values()),
+      edges: visibleEdges
+    };
+  }
+
+  function applySelectedNodeFocus(filteredGraph) {
+    let finalNodes = filteredGraph.nodes;
+    let finalEdges = filteredGraph.edges;
+
+    if (graphState.selectedNodeId && finalNodes.some((node) => node.id === graphState.selectedNodeId)) {
+      const focusedNodeIds = new Set([graphState.selectedNodeId]);
+      finalEdges = finalEdges.filter((edge) => {
+        const touchesSelected = edge.source === graphState.selectedNodeId || edge.target === graphState.selectedNodeId;
+        if (touchesSelected) {
+          focusedNodeIds.add(edge.source);
+          focusedNodeIds.add(edge.target);
+        }
+        return touchesSelected;
+      });
+
+      finalNodes = finalNodes.filter((node) => focusedNodeIds.has(node.id));
+    }
 
     return {
       nodes: finalNodes,
-      edges: visibleEdges
+      edges: finalEdges
     };
+  }
+
+  function getFilteredGraph() {
+    return applySelectedNodeFocus(getBaseFilteredGraph());
   }
 
   function computeNodePositions(nodes, width, height) {
@@ -900,7 +927,8 @@
     }
 
     ensureGraphControlsBound();
-    const filteredGraph = getFilteredGraph();
+    const baseFilteredGraph = getBaseFilteredGraph();
+    const filteredGraph = applySelectedNodeFocus(baseFilteredGraph);
     svg.innerHTML = '';
 
     const viewport = document.getElementById('graphViewport');
@@ -989,7 +1017,7 @@
     const totalPythonNodes = graphSnapshot?.nodes?.length || 0;
     const pythonFilesHint = workspacePythonFiles > 0 ? ` | Python files: ${workspacePythonFiles}` : '';
     updateGraphStatus(`Nodes: ${filteredGraph.nodes.length}/${totalPythonNodes} | Edges: ${filteredGraph.edges.length}${pythonFilesHint}`);
-    renderGraphCharts(filteredGraph);
+    renderGraphCharts(baseFilteredGraph);
     if (shouldPersist) {
       persistGraphViewState();
     }
