@@ -37,6 +37,9 @@
   let isGraphDragging = false;
   let graphDragStartX = 0;
   let graphDragStartY = 0;
+  let graphPointerDownX = 0;
+  let graphPointerDownY = 0;
+  let graphPointerPanned = false;
 
   /* ╭────────── Utilidades de UI ──────────╮ */
 
@@ -724,6 +727,10 @@
     const svg = document.getElementById('graphSvg');
     if (svg) {
       svg.addEventListener('click', () => {
+        // A pan ends in a click on the background; only a real click deselects.
+        if (wasGraphPan()) {
+          return;
+        }
         clearGraphSelection();
       });
     }
@@ -740,6 +747,9 @@
       isGraphDragging = true;
       graphDragStartX = event.clientX - (graphState.panX || 0);
       graphDragStartY = event.clientY - (graphState.panY || 0);
+      graphPointerDownX = event.clientX;
+      graphPointerDownY = event.clientY;
+      graphPointerPanned = false;
       viewport.style.cursor = 'grabbing';
     });
 
@@ -747,6 +757,14 @@
       if (!isGraphDragging) {
         return;
       }
+
+      if (!graphPointerPanned && graphFilters.exceedsDragThreshold(
+        event.clientX - graphPointerDownX,
+        event.clientY - graphPointerDownY
+      )) {
+        graphPointerPanned = true;
+      }
+
       graphState.panX = event.clientX - graphDragStartX;
       graphState.panY = event.clientY - graphDragStartY;
       applyGraphTransform();
@@ -1136,6 +1154,9 @@
       line.setAttribute('class', `graph-edge ${edge.relationType === 'EXTENDS' ? 'extends' : ''} ${graphState.selectedEdgeId === edge.id ? 'selected' : ''}`);
       line.addEventListener('click', (event) => {
         event.stopPropagation();
+        if (wasGraphPan()) {
+          return;
+        }
         graphState.selectedEdgeId = edge.id;
         graphState.selectedNodeId = undefined;
         showEdgeDetails(edge);
@@ -1159,6 +1180,10 @@
       circle.setAttribute('class', `graph-node ${node.id.startsWith('external:') || node.id.startsWith('unresolved:') ? 'external' : ''} ${graphState.selectedNodeId === node.id ? 'selected' : ''}`);
       circle.addEventListener('click', (event) => {
         event.stopPropagation();
+        // Dragging from a node pans the canvas; it must not also select the node.
+        if (wasGraphPan()) {
+          return;
+        }
         graphState.selectedNodeId = node.id;
         graphState.selectedEdgeId = undefined;
         showNodeDetails(node, filteredGraph);
@@ -1201,6 +1226,14 @@
 
   function hasGraphSelection() {
     return !!(graphState.selectedNodeId || graphState.selectedEdgeId);
+  }
+
+  /**
+   * True when the gesture that just ended was a pan rather than a click. A mouse drag always
+   * emits a click on release, so every selection handler has to filter it out.
+   */
+  function wasGraphPan() {
+    return graphPointerPanned;
   }
 
   function updateSelectionControls() {

@@ -3,6 +3,8 @@ import * as assert from 'assert';
 // Plain JS module shared with the webview; required rather than imported because it is not
 // part of the TypeScript program.
 const graphFilters = require('../../../media/graph-filters') as {
+  exceedsDragThreshold(dx: number, dy: number): boolean;
+  DRAG_THRESHOLD_PX: number;
   normalizeFocusDepth(value: unknown): number;
   collectNodesWithinDepth(edges: GraphEdge[], startNodeId: string, depth: number): Set<string>;
   applyFocusDepth(graph: Graph, selectedNodeId: string | undefined, depth: unknown): Graph;
@@ -46,6 +48,36 @@ function idsOf(graph: Graph): string[] {
 function edgeIdsOf(graph: Graph): string[] {
   return graph.edges.map((edge) => edge.id).sort();
 }
+
+suite('Graph pan versus click Test Suite', () => {
+  const { exceedsDragThreshold, DRAG_THRESHOLD_PX } = graphFilters;
+
+  test('Should treat a still pointer as a click', () => {
+    assert.strictEqual(exceedsDragThreshold(0, 0), false);
+  });
+
+  test('Should absorb the jitter of a click on a hand-held mouse', () => {
+    assert.strictEqual(exceedsDragThreshold(1, 1), false);
+    assert.strictEqual(exceedsDragThreshold(2, 2), false);
+    assert.strictEqual(exceedsDragThreshold(DRAG_THRESHOLD_PX, 0), false);
+  });
+
+  test('Should treat a real drag as a pan', () => {
+    assert.strictEqual(exceedsDragThreshold(20, 0), true);
+    assert.strictEqual(exceedsDragThreshold(0, 20), true);
+    assert.strictEqual(exceedsDragThreshold(-30, -30), true);
+  });
+
+  test('Should measure distance, not per-axis movement', () => {
+    // 3-4-5 triangle: neither axis passes the threshold on its own, the distance does.
+    assert.strictEqual(exceedsDragThreshold(3, 4), true);
+  });
+
+  test('Should treat malformed deltas as no movement', () => {
+    assert.strictEqual(exceedsDragThreshold(NaN, NaN), false);
+    assert.strictEqual(exceedsDragThreshold(undefined as unknown as number, 0), false);
+  });
+});
 
 suite('Graph focus depth normalization Test Suite', () => {
   test('Should keep valid depths untouched', () => {

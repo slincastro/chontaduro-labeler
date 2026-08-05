@@ -165,6 +165,16 @@
     };
   }
 
+  /**
+   * Slack in pixels before a press-and-release counts as a pan instead of a click.
+   * Without it, panning the canvas ends in a click event that would clear the selection.
+   */
+  const DRAG_THRESHOLD_PX = 4;
+
+  function exceedsDragThreshold(dx, dy) {
+    return Math.hypot(Number(dx) || 0, Number(dy) || 0) > DRAG_THRESHOLD_PX;
+  }
+
   /* Below this many files the spread is not meaningful, so no deviation is claimed. */
   const MIN_BASELINE_SAMPLES = 3;
 
@@ -307,6 +317,8 @@
     deviationValence,
     deviationStep,
     deviationMagnitudeRatio,
+    exceedsDragThreshold,
+    DRAG_THRESHOLD_PX,
     DEVIATION_STEPS,
     FOCUS_DEPTH_ALL,
     FOCUS_DEPTH_MIN,
