@@ -22,6 +22,7 @@ export interface ILineCountViewProvider {
   cancelWorkspaceAnalysis(): void;
   openLatestRunDetailReport(): Promise<void>;
   loadWorkspaceGraph(): Promise<void>;
+  sendDashboardVisibilityToCurrentWebview(): void;
   openGraphNodeFile(filePath: string): Promise<void>;
   saveGraphViewState(state: any): Promise<void>;
   loadGraphViewState(): Promise<void>;
@@ -64,6 +65,7 @@ export class WebviewReadyHandler implements MessageHandler {
         color: provider.currentLanguageInfo.color
       });
     }
+    provider.sendDashboardVisibilityToCurrentWebview();
     provider.sendWorkspaceFileSummary();
     return true;
   }

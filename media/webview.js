@@ -11,6 +11,7 @@
   const GRAPH_MAX_ZOOM = 3;
   let graphSnapshot = null;
   let workspacePythonFiles = 0;
+  let isDashboardOpen = false;
   let graphStateLoaded = false;
   let graphState = {
     activeTab: 'metrics',
@@ -108,6 +109,15 @@
     if (status) {
       status.textContent = text;
     }
+  }
+
+  function updateGraphFiltersVisibility() {
+    const graphFiltersCard = document.getElementById('graphFiltersCard');
+    if (!graphFiltersCard) {
+      return;
+    }
+
+    graphFiltersCard.style.display = isDashboardOpen ? '' : 'none';
   }
 
   function centerGraphOnNode(nodeId, filteredGraph) {
@@ -1302,6 +1312,10 @@
       case 'workspaceFileSummary':
         updateWorkspaceSummary(msg.summary || {});
         break;
+      case 'dashboardVisibilityChanged':
+        isDashboardOpen = Boolean(msg.isOpen);
+        updateGraphFiltersVisibility();
+        break;
       case 'workspaceGraphLoaded':
         graphSnapshot = msg.snapshot;
         populateMetricFilterOptions();
@@ -1347,6 +1361,7 @@
   updateWorkspaceAnalysisStatus('Workspace analysis idle.', false);
   updateWorkspaceSummary({ totalFiles: 0, totalTypes: 0, byType: [] });
   updateGraphStatus('Load a graph snapshot to start exploring.');
+  updateGraphFiltersVisibility();
   send('loadGraphViewState');
   loadWorkspaceGraph();
   setTimeout(() => send('webviewReady'), 100);

@@ -265,6 +265,11 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
     this.extensionContext.subscriptions.push(messageDisposable, disposeDisposable);
 
+    this.tryPostMessage(webviewView.webview, {
+      command: 'dashboardVisibilityChanged',
+      isOpen: this.isDashboardOpen()
+    });
+
     this.loadProjectFiles().then(() => {
       this.update();
       this.sendWorkspaceFileSummary();
@@ -274,6 +279,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   public openDashboardEditorTab(): void {
     if (this.editorPanel) {
       this.editorPanel.reveal(vscode.ViewColumn.Active);
+      this.broadcastDashboardVisibility();
       this.update();
       return;
     }
@@ -291,6 +297,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
     this.editorPanel = panel;
     this.webviewTargets.add(panel.webview);
+  this.broadcastDashboardVisibility();
 
     const messageDisposable = panel.webview.onDidReceiveMessage((message) => {
       this.handleWebviewMessage(message, panel.webview);
@@ -302,6 +309,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
         this.editorPanel = undefined;
       }
       messageDisposable.dispose();
+      this.broadcastDashboardVisibility();
     });
 
     this.loadProjectFiles().then(() => {
@@ -319,6 +327,24 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     }
 
     this.postMessageToAllWebviews(message);
+  }
+
+  public sendDashboardVisibilityToCurrentWebview(): void {
+    this.postMessageToCurrentWebview({
+      command: 'dashboardVisibilityChanged',
+      isOpen: this.isDashboardOpen()
+    });
+  }
+
+  private isDashboardOpen(): boolean {
+    return !!this.editorPanel;
+  }
+
+  private broadcastDashboardVisibility(): void {
+    this.postMessageToAllWebviews({
+      command: 'dashboardVisibilityChanged',
+      isOpen: this.isDashboardOpen()
+    });
   }
 
   private tryPostMessage(webview: vscode.Webview, message: any): boolean {
