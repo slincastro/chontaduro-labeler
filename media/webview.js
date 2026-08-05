@@ -292,6 +292,40 @@
     `;
   }
 
+  function swapFirstTwoColumns(cards, columnCount) {
+    if (!Array.isArray(cards) || columnCount < 2) {
+      return cards;
+    }
+
+    const reordered = [...cards];
+    for (let index = 0; index < cards.length; index += columnCount) {
+      if ((index + 1) < cards.length) {
+        reordered[index] = cards[index + 1];
+        reordered[index + 1] = cards[index];
+      }
+    }
+
+    return reordered;
+  }
+
+  function moveSecondRowToTop(cards, columnCount) {
+    if (!Array.isArray(cards) || columnCount <= 0 || cards.length <= columnCount) {
+      return cards;
+    }
+
+    const rows = [];
+    for (let index = 0; index < cards.length; index += columnCount) {
+      rows.push(cards.slice(index, index + columnCount));
+    }
+
+    if (rows.length < 2) {
+      return cards;
+    }
+
+    const [firstRow, secondRow, ...restRows] = rows;
+    return [...secondRow, ...restRows.flat(), ...firstRow];
+  }
+
   function chartPointAttributes(sample) {
     const classes = [sample.isOutlier ? 'mini-point-outlier' : 'mini-point', 'mini-point-clickable'];
     const title = `${sample.fileLabel}: ${sample.value.toFixed(1)}`;
@@ -455,16 +489,17 @@
 
     const stats = computeSelectedMetricStats(samples);
     body.className = 'graph-charts-body graph-charts-body-selected';
-    body.innerHTML = [
+    const selectedMetricCards = [
+      miniCard('Jitter Plot', 'value spread', renderJitterPlot(stats)),
+      miniCard('Outlier Scatter', 'highlighted anomalies', renderOutlierScatter(stats)),
+      miniCard('IQR Range', 'fences and spread', renderIqrRangeBar(stats)),
+      miniCard('Z-score Anomalies', 'warning accent >= 2', renderZScoreChart(stats)),
       miniCard('Box Plot', 'quartiles + median', renderBoxPlot(stats)),
       miniCard('Violin Plot', 'distribution shape', renderViolinPlot(stats)),
       miniCard('Histogram', 'frequency bins', renderHistogram(stats)),
-      miniCard('KDE Density', 'smoothed density', renderKde(stats)),
-      miniCard('Outlier Scatter', 'highlighted anomalies', renderOutlierScatter(stats)),
-      miniCard('Jitter Plot', 'value spread', renderJitterPlot(stats)),
-      miniCard('IQR Range', 'fences and spread', renderIqrRangeBar(stats)),
-      miniCard('Z-score Anomalies', 'warning accent >= 2', renderZScoreChart(stats))
-    ].join('');
+      miniCard('KDE Density', 'smoothed density', renderKde(stats))
+    ];
+    body.innerHTML = swapFirstTwoColumns(selectedMetricCards, 4).join('');
     hint.textContent = `${metricName} across ${samples.length} visible Python files. Outliers are highlighted in warning orange.`;
   }
 
@@ -525,7 +560,7 @@
       return;
     }
 
-    body.innerHTML = metrics.map((metric) => {
+    const metricCards = metrics.map((metric) => {
       const metricMax = Math.max(metric.max, 1);
       return `
         <section class="graph-metric-chart">
@@ -549,7 +584,9 @@
           </div>
         </section>
       `;
-    }).join('');
+    });
+
+    body.innerHTML = moveSecondRowToTop(metricCards, 4).join('');
 
     hint.textContent = `${metrics.length} metric charts across ${filteredGraph.nodes.length} visible Python nodes.`;
   }
