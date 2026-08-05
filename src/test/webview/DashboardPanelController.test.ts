@@ -112,6 +112,58 @@ suite('DashboardPanelController Test Suite', () => {
     }
   });
 
+  test('Should report a freshly opened dashboard as visible', () => {
+    const { controller } = createController();
+
+    try {
+      controller.openOrReveal(() => {});
+
+      assert.strictEqual(controller.isOpen, true);
+      assert.strictEqual(controller.isVisible, true);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  test('Should report a closed dashboard as neither open nor visible', () => {
+    const { controller } = createController();
+
+    try {
+      controller.openOrReveal(() => {});
+      controller.close();
+
+      assert.strictEqual(controller.isOpen, false);
+      assert.strictEqual(controller.isVisible, false);
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  test('Should drop visibility when the panel is hidden behind an editor', async () => {
+    // The sidebar mode follows this, not `isOpen`: a dashboard sitting behind a code file
+    // must let the sidebar go back to showing that file's metrics.
+    const { controller } = createController();
+
+    try {
+      const panel = controller.openOrReveal(() => {});
+      assert.ok(panel);
+      assert.strictEqual(controller.isVisible, true);
+
+      const document = await vscode.workspace.openTextDocument({
+        content: 'print("hola")',
+        language: 'python'
+      });
+      await vscode.window.showTextDocument(document, { viewColumn: panel.viewColumn, preview: false });
+
+      assert.strictEqual(panel.visible, false, 'the panel should be behind the editor now');
+      assert.strictEqual(controller.isOpen, true, 'the panel is still open');
+      assert.strictEqual(controller.isVisible, false, 'but it is no longer on screen');
+    } finally {
+      controller.dispose();
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    }
+  });
+
   test('Should tolerate close when nothing is open', () => {
     const { controller } = createController();
 

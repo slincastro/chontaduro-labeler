@@ -200,8 +200,8 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     this.workspaceAnalysisManager = new WorkspaceAnalysisManager(output);
     this.graphViewStateStorage = new GraphViewStateStorage(this.extensionContext.workspaceState);
 
-    this.dashboard.onDidChangeVisibility((isOpen) => {
-      this.onDashboardVisibilityChanged(isOpen);
+    this.dashboard.onDidChangeVisibility((isVisible) => {
+      this.onDashboardVisibilityChanged(isVisible);
     });
   }
 
@@ -214,7 +214,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   }
 
   public get sidebarMode(): SidebarMode {
-    return deriveSidebarMode(this.dashboard.isOpen);
+    return deriveSidebarMode(this.dashboard.isVisible);
   }
 
   public dispose(): void {
@@ -287,7 +287,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
     this.surfaces.post('sidebar', {
       command: 'dashboardVisibilityChanged',
-      isOpen: this.dashboard.isOpen
+      isVisible: this.dashboard.isVisible
     });
 
     this.loadProjectFiles().then(() => {
@@ -310,14 +310,20 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     }
   }
 
-  private onDashboardVisibilityChanged(isOpen: boolean): void {
+  private onDashboardVisibilityChanged(isVisible: boolean): void {
     output.appendLine(`sidebarModeChanged mode=${this.sidebarMode}`);
 
     // The sidebar toggles its blocks client-side, so the mode switch costs no HTML reload.
     this.surfaces.postAll({
       command: 'dashboardVisibilityChanged',
-      isOpen
+      isVisible
     });
+
+    // Back to file mode: refresh so the metrics match whatever editor is now on screen,
+    // instead of whatever was active the last time the sidebar rendered.
+    if (!isVisible) {
+      this.update();
+    }
   }
 
   public postMessageToCurrentWebview(message: any): void {
@@ -331,7 +337,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
   public sendDashboardVisibilityToCurrentWebview(): void {
     this.postMessageToCurrentWebview({
       command: 'dashboardVisibilityChanged',
-      isOpen: this.dashboard.isOpen
+      isVisible: this.dashboard.isVisible
     });
   }
 

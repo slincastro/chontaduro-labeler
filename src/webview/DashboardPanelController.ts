@@ -16,8 +16,10 @@ export class DashboardPanelController {
 
   private panel?: vscode.WebviewPanel;
   private alive = false;
+  private visible = false;
   private messageDisposable?: vscode.Disposable;
   private disposeDisposable?: vscode.Disposable;
+  private viewStateDisposable?: vscode.Disposable;
 
   private readonly visibilityEmitter = new vscode.EventEmitter<boolean>();
   public readonly onDidChangeVisibility = this.visibilityEmitter.event;
@@ -28,8 +30,17 @@ export class DashboardPanelController {
     private readonly registry: WebviewSurfaceRegistry
   ) {}
 
+  /** The panel exists. It may be sitting behind another editor tab. */
   public get isOpen(): boolean {
     return !!this.panel && this.alive;
+  }
+
+  /**
+   * The panel is on screen. This, not `isOpen`, is what the sidebar mode follows: with the
+   * dashboard open but hidden behind a code file, the user is reading code and wants metrics.
+   */
+  public get isVisible(): boolean {
+    return this.isOpen && this.visible;
   }
 
   /**
@@ -57,10 +68,15 @@ export class DashboardPanelController {
 
     this.panel = panel;
     this.alive = true;
+    this.visible = panel.visible;
     this.registry.register('dashboard', panel.webview, () => this.alive);
 
     this.messageDisposable = panel.webview.onDidReceiveMessage((message) => {
       onMessage(message, panel.webview);
+    });
+
+    this.viewStateDisposable = panel.onDidChangeViewState(() => {
+      this.handleViewStateChange(panel);
     });
 
     this.disposeDisposable = panel.onDidDispose(() => {
@@ -68,7 +84,7 @@ export class DashboardPanelController {
     });
 
     this.output.appendLine('dashboardOpened');
-    this.visibilityEmitter.fire(true);
+    this.visibilityEmitter.fire(this.isVisible);
 
     return panel;
   }
@@ -108,6 +124,23 @@ export class DashboardPanelController {
   }
 
   /**
+   * The panel moved between tabs, columns or focus. Only a change in on-screen state matters.
+   */
+  private handleViewStateChange(panel: vscode.WebviewPanel): void {
+    if (this.panel !== panel) {
+      return;
+    }
+
+    if (panel.visible === this.visible) {
+      return;
+    }
+
+    this.visible = panel.visible;
+    this.output.appendLine(`dashboardVisibilityChanged visible=${this.visible}`);
+    this.visibilityEmitter.fire(this.isVisible);
+  }
+
+  /**
    * Idempotent teardown for a panel that VS Code has disposed.
    */
   private handleDispose(panel: vscode.WebviewPanel): void {
@@ -125,10 +158,13 @@ export class DashboardPanelController {
    */
   private detach(): void {
     this.alive = false;
+    this.visible = false;
     this.panel = undefined;
     this.registry.unregister('dashboard');
     this.messageDisposable?.dispose();
     this.messageDisposable = undefined;
+    this.viewStateDisposable?.dispose();
+    this.viewStateDisposable = undefined;
     this.disposeDisposable?.dispose();
     this.disposeDisposable = undefined;
   }

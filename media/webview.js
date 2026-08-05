@@ -19,7 +19,7 @@
   let graphSnapshot = null;
   let metricPolarity = {};
   let workspacePythonFiles = 0;
-  let isDashboardOpen = false;
+  let isDashboardVisible = false;
   let graphStateLoaded = false;
   let graphState = {
     relationTypes: ['IMPORTS', 'EXTENDS'],
@@ -95,13 +95,14 @@
   }
 
   function currentSidebarMode() {
-    return isDashboardOpen ? 'filters' : 'file';
+    return isDashboardVisible ? 'filters' : 'file';
   }
 
   /**
    * Sidebar mode is a pure function of dashboard visibility: graph filters replace the
-   * per-file metrics while the dashboard is open, and the metrics come back when it closes
-   * (SPEC-003 FR-3). Toggling attributes here keeps the transition free of an HTML reload.
+   * per-file metrics while the dashboard is on screen, and the metrics come back as soon as it
+   * is not — closed, or just behind another editor tab (SPEC-003 FR-3).
+   * Toggling attributes here keeps the transition free of an HTML reload.
    */
   function applySidebarMode(mode) {
     if (!isSidebarSurface) {
@@ -1592,7 +1593,7 @@
         updateWorkspaceSummary(msg.summary || {});
         break;
       case 'dashboardVisibilityChanged':
-        isDashboardOpen = Boolean(msg.isOpen);
+        isDashboardVisible = Boolean(msg.isVisible);
         applySidebarMode(currentSidebarMode());
         break;
       case 'workspaceGraphLoaded':
@@ -1657,7 +1658,7 @@
   updateGraphEmptyState();
 
   /* The template already rendered the correct mode; this keeps the client state in sync. */
-  isDashboardOpen = isDashboardSurface || document.body.dataset.sidebarMode === 'filters';
+  isDashboardVisible = isDashboardSurface || document.body.dataset.sidebarMode === 'filters';
   applySidebarMode(currentSidebarMode());
 
   send('loadGraphViewState');
