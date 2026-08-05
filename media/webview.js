@@ -17,6 +17,7 @@
   const isDashboardSurface = SURFACE === 'dashboard';
 
   let graphSnapshot = null;
+  let metricPolarity = {};
   let workspacePythonFiles = 0;
   let isDashboardOpen = false;
   let graphStateLoaded = false;
@@ -28,6 +29,7 @@
     excludeTestFiles: false,
     selectedNodeId: undefined,
     selectedEdgeId: undefined,
+    focusDepth: 1,
     zoom: 1,
     panX: 0,
     panY: 0
@@ -199,8 +201,10 @@
 
     const baseFilteredGraph = getBaseFilteredGraph();
     const focusedGraph = applySelectedNodeFocus(baseFilteredGraph);
-    const node = baseFilteredGraph.nodes.find((item) => item.id === nodeId)
-      || graphSnapshot.nodes.find((item) => item.id === nodeId);
+
+    // No fallback to the raw snapshot: a node the active filters exclude must not become
+    // selectable through a chart point (SPEC-005 FR-2).
+    const node = baseFilteredGraph.nodes.find((item) => item.id === nodeId);
     if (!node) {
       updateGraphStatus('The selected chart point is outside the current graph filter.');
       return;
@@ -210,6 +214,7 @@
     graphState.selectedEdgeId = undefined;
     centerGraphOnNode(node.id, focusedGraph);
     showNodeDetails(node, focusedGraph);
+    updateSelectionControls();
     persistGraphViewState();
     renderGraph(false);
   }
@@ -714,6 +719,15 @@
 
     viewport.dataset.bound = '1';
 
+    // Bound once on the SVG element, not per render: renderGraph clears the SVG children but
+    // not its listeners, so registering here would stack one handler per render (SPEC-005 §3.1).
+    const svg = document.getElementById('graphSvg');
+    if (svg) {
+      svg.addEventListener('click', () => {
+        clearGraphSelection();
+      });
+    }
+
     viewport.addEventListener('wheel', (event) => {
       event.preventDefault();
       const delta = event.deltaY < 0 ? 0.1 : -0.1;
@@ -806,18 +820,27 @@
     if (excludeTests) excludeTests.checked = Boolean(graphState.excludeTestFiles);
   }
 
-  function isTestFilePath(filePath) {
-    const normalizedPath = String(filePath || '').toLowerCase().replace(/\\/g, '/');
-    const segments = normalizedPath.split('/').filter(Boolean);
-    const testDirs = new Set(['test', 'tests', '__tests__', 'spec', 'specs']);
-    const fileName = segments[segments.length - 1] || '';
-    const matchesTestDir = segments.some((segment) => testDirs.has(segment));
-    const matchesTestFileName = /^test_.*\.py$/.test(fileName)
-      || /^.*_test\.py$/.test(fileName)
-      || /^.*_tests\.py$/.test(fileName)
-      || fileName === 'conftest.py';
+  /* Provided by media/graph-filters.js, loaded before this script. */
+  const graphFilters = globalThis.ChontaduroGraphFilters;
+  const isTestFilePath = graphFilters.isTestFilePath;
+  const normalizeFocusDepth = graphFilters.normalizeFocusDepth;
 
-    return matchesTestDir || matchesTestFileName;
+  /* The "All" stop sits at the inclusive end of the slider, past the deepest ring. */
+  const DEPTH_SLIDER_ALL_POSITION = graphFilters.FOCUS_DEPTH_MAX + 1;
+
+  function sliderPositionFromDepth(depth) {
+    return depth === graphFilters.FOCUS_DEPTH_ALL ? DEPTH_SLIDER_ALL_POSITION : depth;
+  }
+
+  function depthFromSliderPosition(position) {
+    const numeric = Number(position);
+    return numeric >= DEPTH_SLIDER_ALL_POSITION
+      ? graphFilters.FOCUS_DEPTH_ALL
+      : normalizeFocusDepth(numeric);
+  }
+
+  function focusDepthLabel(depth) {
+    return depth === graphFilters.FOCUS_DEPTH_ALL ? 'All' : String(depth);
   }
 
   function populateMetricFilterOptions() {
@@ -914,27 +937,11 @@
   }
 
   function applySelectedNodeFocus(filteredGraph) {
-    let finalNodes = filteredGraph.nodes;
-    let finalEdges = filteredGraph.edges;
-
-    if (graphState.selectedNodeId && finalNodes.some((node) => node.id === graphState.selectedNodeId)) {
-      const focusedNodeIds = new Set([graphState.selectedNodeId]);
-      finalEdges = finalEdges.filter((edge) => {
-        const touchesSelected = edge.source === graphState.selectedNodeId || edge.target === graphState.selectedNodeId;
-        if (touchesSelected) {
-          focusedNodeIds.add(edge.source);
-          focusedNodeIds.add(edge.target);
-        }
-        return touchesSelected;
-      });
-
-      finalNodes = finalNodes.filter((node) => focusedNodeIds.has(node.id));
-    }
-
-    return {
-      nodes: finalNodes,
-      edges: finalEdges
-    };
+    return graphFilters.applyFocusDepth(
+      filteredGraph,
+      graphState.selectedNodeId,
+      graphState.focusDepth
+    );
   }
 
   function getFilteredGraph() {
@@ -962,6 +969,81 @@
     return map;
   }
 
+  function formatDeviation(deviation) {
+    if (deviation.n < graphFilters.MIN_BASELINE_SAMPLES) {
+      return 'no baseline';
+    }
+    if (deviation.sigma === 0) {
+      return 'flat';
+    }
+
+    const sign = deviation.z > 0 ? '+' : '';
+    return `${sign}${deviation.z.toFixed(1)}σ`;
+  }
+
+  function formatMetricValue(value) {
+    return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  }
+
+  function renderRelationCounts(nodeId, filteredGraph) {
+    const counts = new Map();
+
+    for (const edge of filteredGraph.edges) {
+      const direction = edge.source === nodeId ? 'out' : (edge.target === nodeId ? 'in' : null);
+      if (!direction) {
+        continue;
+      }
+
+      const key = `${edge.relationType} ${direction}`;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+
+    if (counts.size === 0) {
+      return '<div class="graph-detail-muted">No relations in view.</div>';
+    }
+
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([key, count]) => `<div class="graph-detail-relation">${escapeHtml(key)}: ${escapeHtml(count)}</div>`)
+      .join('');
+  }
+
+  /**
+   * Every row is readable without colour: the value and the deviation are text (SPEC-005 FR-5.4).
+   */
+  function renderDeviationRows(deviations) {
+    if (deviations.length === 0) {
+      return '<div class="graph-detail-muted">This node has no metrics.</div>';
+    }
+
+    return deviations.map((deviation) => {
+      const valence = graphFilters.deviationValence(deviation);
+      const step = graphFilters.deviationStep(deviation);
+      const ratio = graphFilters.deviationMagnitudeRatio(deviation);
+
+      // Direction encodes the sign against the baseline; colour encodes whether that is a
+      // concern, which depends on the metric's polarity. Two channels, two different jobs.
+      const isAbove = deviation.z > 0;
+      const fillWidth = (ratio * 50).toFixed(1);
+      const fillStyle = isAbove
+        ? `left:50%;width:${fillWidth}%;`
+        : `right:50%;width:${fillWidth}%;`;
+
+      return `
+        <div class="graph-metric-row" data-valence="${escapeHtml(valence)}" data-step="${escapeHtml(step)}">
+          <div class="graph-metric-row-name" title="${escapeHtml(deviation.metricName)}">${escapeHtml(deviation.metricName)}</div>
+          <div class="graph-metric-row-figures">
+            <div class="graph-metric-row-track" aria-hidden="true">
+              <div class="graph-metric-row-fill" style="${fillStyle}"></div>
+            </div>
+            <span class="graph-metric-row-value">${escapeHtml(formatMetricValue(deviation.value))}</span>
+            <span class="graph-metric-row-deviation">${escapeHtml(formatDeviation(deviation))}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
   function showNodeDetails(node, filteredGraph) {
     const body = document.getElementById('graphDetailsBody');
     if (!body || !node) {
@@ -970,20 +1052,26 @@
 
     const edgesIn = filteredGraph.edges.filter((edge) => edge.target === node.id);
     const edgesOut = filteredGraph.edges.filter((edge) => edge.source === node.id);
-    const topMetrics = Object.entries(node.metrics || {})
-      .sort((a, b) => Number(b[1]) - Number(a[1]))
-      .slice(0, 5)
-      .map(([name, value]) => `<li>${escapeHtml(name)}: ${escapeHtml(value)}</li>`)
-      .join('');
 
+    // Baseline over the filter-level set, never the focused one.
+    const baselines = graphFilters.computeMetricBaselines(getBaseFilteredGraph().nodes);
+    const deviations = graphFilters.computeNodeDeviations(node, baselines, metricPolarity);
+
+    const sampleSize = deviations.length > 0 ? deviations[0].n : 0;
+    const baselineNote = sampleSize < graphFilters.MIN_BASELINE_SAMPLES
+      ? `<div class="graph-detail-muted">Not enough files in view to compare against a baseline.</div>`
+      : `<div class="graph-detail-muted">Compared against ${escapeHtml(sampleSize)} files in view.</div>`;
+
+    // The path is deliberately not a field: it is long, it wraps, and the ID already identifies
+    // the node. It stays reachable as the ID tooltip and is what Open File uses.
     body.innerHTML = `
-      <div><strong>Node</strong></div>
-      <div><strong>ID:</strong> ${escapeHtml(node.id)}</div>
-      <div><strong>Path:</strong> ${escapeHtml(node.filePath || node.id)}</div>
-      <div><strong>Degree:</strong> ${escapeHtml(node.inDegree + node.outDegree)} (in=${escapeHtml(node.inDegree)}, out=${escapeHtml(node.outDegree)})</div>
-      <div><strong>Incoming:</strong> ${edgesIn.length} | <strong>Outgoing:</strong> ${edgesOut.length}</div>
-      <div style="margin-top:6px;"><strong>Top metrics</strong></div>
-      <ul>${topMetrics || '<li>No metrics</li>'}</ul>
+      <div class="graph-detail-id" title="${escapeHtml(node.filePath || node.id)}">${escapeHtml(node.id)}</div>
+      <div class="graph-detail-degree">Degree ${escapeHtml(node.inDegree + node.outDegree)} · in ${escapeHtml(node.inDegree)} · out ${escapeHtml(node.outDegree)}</div>
+      <div class="graph-detail-degree">In view: ${edgesIn.length} in / ${edgesOut.length} out</div>
+      ${renderRelationCounts(node.id, filteredGraph)}
+      <div class="graph-detail-section">Metrics vs baseline</div>
+      ${baselineNote}
+      <div class="graph-metric-rows">${renderDeviationRows(deviations)}</div>
       <button class="graph-btn" onclick="openSelectedGraphNodeFile()">Open File</button>
     `;
   }
@@ -1087,18 +1175,8 @@
       root.appendChild(text);
     }
 
-    svg.addEventListener('click', () => {
-      graphState.selectedNodeId = undefined;
-      graphState.selectedEdgeId = undefined;
-      const details = document.getElementById('graphDetailsBody');
-      if (details) {
-        details.textContent = 'Select a node or edge.';
-      }
-      persistGraphViewState();
-      renderGraph(false);
-    }, { once: true });
-
     applyGraphTransform();
+    updateSelectionControls();
 
     const selectedNode = getSelectedNode(filteredGraph);
     if (selectedNode) {
@@ -1114,6 +1192,86 @@
     }
   }
 
+  function resetGraphDetailsPanel() {
+    const details = document.getElementById('graphDetailsBody');
+    if (details) {
+      details.textContent = 'Select a node or edge.';
+    }
+  }
+
+  function hasGraphSelection() {
+    return !!(graphState.selectedNodeId || graphState.selectedEdgeId);
+  }
+
+  function updateSelectionControls() {
+    const hasSelection = hasGraphSelection();
+
+    const clearBtn = document.getElementById('clearSelectionBtn');
+    if (clearBtn) {
+      clearBtn.hidden = !hasSelection;
+    }
+
+    // Depth only means something while a node is focused.
+    const depthControl = document.getElementById('graphDepthControl');
+    if (depthControl) {
+      depthControl.hidden = !graphState.selectedNodeId;
+    }
+
+    updateDepthControl();
+  }
+
+  function updateDepthControl() {
+    const depth = normalizeFocusDepth(graphState.focusDepth);
+    const slider = document.getElementById('graphDepthSlider');
+    const value = document.getElementById('graphDepthValue');
+
+    if (slider) {
+      slider.value = String(sliderPositionFromDepth(depth));
+      slider.setAttribute('aria-valuetext', focusDepthLabel(depth));
+    }
+    if (value) {
+      value.textContent = focusDepthLabel(depth);
+    }
+  }
+
+  /**
+   * Depth changes only the focused neighbourhood; filters, zoom and pan are untouched.
+   */
+  function applyGraphFocusDepth(sliderPosition) {
+    const depth = depthFromSliderPosition(sliderPosition);
+    const changed = depth !== normalizeFocusDepth(graphState.focusDepth);
+
+    graphState.focusDepth = depth;
+    updateDepthControl();
+
+    if (!changed) {
+      return;
+    }
+
+    persistGraphViewState();
+    renderGraph(false);
+  }
+
+  /**
+   * Leaves the node focus without touching filters, zoom or pan (SPEC-005 FR-1).
+   */
+  function clearGraphSelection() {
+    if (!hasGraphSelection()) {
+      return;
+    }
+
+    graphState.selectedNodeId = undefined;
+    graphState.selectedEdgeId = undefined;
+    resetGraphDetailsPanel();
+    updateSelectionControls();
+    persistGraphViewState();
+    renderGraph(false);
+  }
+
+  /**
+   * Used when filters change: on top of dropping the selection it recenters the viewport,
+   * because the surviving node set can be completely different.
+   */
   function resetGraphSelectionAndView() {
     graphState.selectedNodeId = undefined;
     graphState.selectedEdgeId = undefined;
@@ -1121,10 +1279,8 @@
     graphState.panX = 0;
     graphState.panY = 0;
 
-    const details = document.getElementById('graphDetailsBody');
-    if (details) {
-      details.textContent = 'Select a node or edge.';
-    }
+    resetGraphDetailsPanel();
+    updateSelectionControls();
   }
 
   /**
@@ -1230,19 +1386,25 @@
   }
 
   /**
-   * Drops a persisted selection that is no longer present in the current snapshot
-   * (SPEC-003 FR-6), so a stale run's node never blocks the graph render.
+   * Drops a selection that is not visible in the current view. Covers both a node from a stale
+   * run (SPEC-003 FR-6) and a node the active filters exclude (SPEC-005 FR-2): checking against
+   * the base filtered set catches both, since that set is the snapshot minus the filters.
+   *
+   * Must run after the controls have been synced from state, because getBaseFilteredGraph reads
+   * the filter controls back into graphState.
    */
-  function pruneStaleSelection() {
-    if (!graphState.selectedNodeId || !graphSnapshot?.nodes) {
-      return;
+  function pruneSelection() {
+    if (graphState.selectedNodeId && graphSnapshot?.nodes) {
+      const visible = getBaseFilteredGraph();
+      if (!visible.nodes.some((node) => node.id === graphState.selectedNodeId)) {
+        graphState.selectedNodeId = undefined;
+        graphState.selectedEdgeId = undefined;
+        resetGraphDetailsPanel();
+      }
     }
 
-    const stillExists = graphSnapshot.nodes.some((node) => node.id === graphState.selectedNodeId);
-    if (!stillExists) {
-      graphState.selectedNodeId = undefined;
-      graphState.selectedEdgeId = undefined;
-    }
+    // Always run: a restored state with no selection still has to sync the depth control.
+    updateSelectionControls();
   }
 
   function persistGraphViewState() {
@@ -1257,6 +1419,7 @@
         searchText: graphState.searchText,
         excludeTestFiles: graphState.excludeTestFiles,
         selectedNodeId: graphState.selectedNodeId,
+        focusDepth: normalizeFocusDepth(graphState.focusDepth),
         zoom: graphState.zoom,
         panX: graphState.panX,
         panY: graphState.panY
@@ -1345,6 +1508,8 @@
   window.openDashboard = openDashboard;
   window.applyGraphFilters = applyGraphFilters;
   window.resetGraphFilters = resetGraphFilters;
+  window.clearGraphSelection = clearGraphSelection;
+  window.applyGraphFocusDepth = applyGraphFocusDepth;
   window.fitGraphToScreen = fitGraphToScreen;
   window.openSelectedGraphNodeFile = openSelectedGraphNodeFile;
 
@@ -1399,9 +1564,10 @@
         break;
       case 'workspaceGraphLoaded':
         graphSnapshot = msg.snapshot;
-        pruneStaleSelection();
+        metricPolarity = msg.metricPolarity || {};
         populateMetricFilterOptions();
         applyControlsFromGraphState();
+        pruneSelection();
         updateGraphEmptyState();
         updateFiltersHint();
         renderGraph(false);
@@ -1419,8 +1585,8 @@
           ...(msg.state || {})
         };
         graphStateLoaded = true;
-        pruneStaleSelection();
         applyControlsFromGraphState();
+        pruneSelection();
         updateFiltersHint();
         if (graphSnapshot) {
           renderGraph(false);
@@ -1434,8 +1600,8 @@
           ...graphState,
           ...(msg.state || {})
         };
-        pruneStaleSelection();
         applyControlsFromGraphState();
+        pruneSelection();
         updateFiltersHint();
         if (graphSnapshot) {
           renderGraph(false);

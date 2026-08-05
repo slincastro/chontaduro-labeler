@@ -572,7 +572,10 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
       const snapshot = graphQueryService.loadLatestSnapshot();
       this.postMessageToCurrentWebview({
         command: 'workspaceGraphLoaded',
-        snapshot
+        snapshot,
+        // Derived from the metric registry rather than stored in the snapshot, so it stays
+        // correct for snapshots produced before a metric declared its polarity.
+        metricPolarity: MetricFactory.getMetricPolarities()
       });
       output.appendLine(`graphLoaded runId=${snapshot.runId} nodes=${snapshot.nodes.length} edges=${snapshot.edges.length}`);
     } catch (error: any) {
@@ -619,7 +622,16 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     // Captured before awaiting: currentMessageSurface is cleared when dispatch returns.
     const originSurface = this.currentMessageSurface;
 
+    const previous = this.graphViewStateStorage.load();
     await this.graphViewStateStorage.save(state);
+
+    if (previous.selectedNodeId && !state.selectedNodeId) {
+      output.appendLine('graphSelectionCleared');
+    }
+
+    if (previous.focusDepth !== state.focusDepth) {
+      output.appendLine(`graphFocusDepthChanged depth=${state.focusDepth ?? 'default'}`);
+    }
 
     const targets = this.surfaces.liveSurfaces().filter((surface) => surface !== originSurface);
     if (targets.length > 0) {

@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const IfCountMetric: Metric = {
   name: 'ifCount',
+  polarity: 'higher-is-worse',
   description: 'El número de declaraciones condicionales (if) en el código.',
   hasAction: true,
   action: {

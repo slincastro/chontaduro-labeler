@@ -104,6 +104,7 @@ async function analyzeWithOpenAI(document: vscode.TextDocument): Promise<void> {
 
 export const SingleResponsibilityMetric: Metric = {
   name: 'singleResponsibility',
+  polarity: 'higher-is-better',
   description: 'evalúa si la clase cumple con el principio de responsabilidad única (SRP).',
   extract(document: vscode.TextDocument): MetricResult {
     const documentUri = document.uri.toString();

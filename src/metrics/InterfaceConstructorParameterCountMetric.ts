@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const InterfaceConstructorParameterCountMetric: Metric = {
   name: 'interfaceConstructorParameterCount',
+  polarity: 'higher-is-worse',
   description: 'el número total de parámetros en constructores de interfaces.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

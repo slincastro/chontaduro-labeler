@@ -13,6 +13,7 @@ interface MethodBlock {
  */
 export const AverageMethodSizeMetricPython: Metric = {
   name: 'averageMethodSizePython',
+  polarity: 'higher-is-worse',
   description: 'el número promedio de líneas por método en código Python.',
   hasAction: true,
   action: {

@@ -4,6 +4,7 @@ import * as crypto from 'crypto';
 
 export const CodeDuplicationMetricV2: Metric = {
   name: 'codeDuplicationV2',
+  polarity: 'higher-is-worse',
   description: 'Detecta bloques duplicados de código normalizado en el archivo.',
   hasAction: true,
   action: {

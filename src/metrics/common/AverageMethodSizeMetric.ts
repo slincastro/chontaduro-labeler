@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const AverageMethodSizeMetric: Metric = {
   name: 'averageMethodSize',
+  polarity: 'higher-is-worse',
   description: 'el número promedio de líneas por método en el código.',
   hasAction: true,
   action: {

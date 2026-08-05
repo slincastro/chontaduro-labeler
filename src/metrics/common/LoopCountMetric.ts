@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const LoopCountMetric: Metric = {
   name: 'loopCount',
+  polarity: 'higher-is-worse',
   description: 'El número de estructuras de bucle (for, foreach, while, do-while, forEach) en el código.',
   hasAction: true,
   action: {

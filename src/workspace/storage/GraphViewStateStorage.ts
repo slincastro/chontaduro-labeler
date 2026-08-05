@@ -11,6 +11,8 @@ export interface GraphViewState {
   searchText?: string;
   excludeTestFiles?: boolean;
   selectedNodeId?: string;
+  /** Rings of relations kept around the selected node. 0 means "no focus" (SPEC-005 FR-3). */
+  focusDepth?: number;
   zoom?: number;
   panX?: number;
   panY?: number;
@@ -27,7 +29,8 @@ export class GraphViewStateStorage {
       minMetricName: '',
       minMetricValue: 0,
       searchText: '',
-      excludeTestFiles: false
+      excludeTestFiles: false,
+      focusDepth: 1
     });
   }
 

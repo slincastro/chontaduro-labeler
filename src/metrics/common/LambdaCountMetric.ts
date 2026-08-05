@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const LambdaCountMetric: Metric = {
   name: 'lambdaCount',
+  polarity: 'neutral',
   description: 'El número de expresiones lambda en el código.',
   hasAction: true,
   action: {

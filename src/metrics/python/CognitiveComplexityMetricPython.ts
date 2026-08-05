@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const CognitiveComplexityMetricPython: Metric = {
   name: 'cognitiveComplexityPython',
+  polarity: 'higher-is-worse',
   description: 'Calcula la complejidad cognitiva para código Python basado en estructuras de control, anidamiento, operadores lógicos, saltos, lambdas y comprehensions.',
   hasAction: true,
   action: {

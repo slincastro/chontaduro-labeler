@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const MethodCohesionMetric: Metric = {
   name: 'methodCohesion',
+  polarity: 'higher-is-better',
   description: 'Qué tan bien los métodos están relacionados entre sí en términos del uso de campos o propiedades.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

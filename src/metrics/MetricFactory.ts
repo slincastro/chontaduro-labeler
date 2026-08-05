@@ -1,4 +1,4 @@
-import { Metric } from './Metric';
+import { Metric, MetricPolarity } from './Metric';
 import { MetricRegistry } from './MetricRegistry';
 import { LineCountMetric } from './common/LineCountMetric';
 import { IfCountMetric } from './common/IfCountMetric';
@@ -152,6 +152,13 @@ export class MetricFactory {
    */
   public static getCommonMetrics(): Metric[] {
     return this.registry.getCommonMetrics();
+  }
+
+  /**
+   * Polarity of every registered metric, keyed by metric name.
+   */
+  public static getMetricPolarities(): Record<string, MetricPolarity> {
+    return this.registry.getMetricPolarities();
   }
 
   /**

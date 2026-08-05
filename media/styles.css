@@ -240,6 +240,30 @@
   min-width:0;
 }
 
+.graph-depth-control{
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex:none;
+}
+
+.graph-depth-label{
+  font-size:.8em;
+  color:#666;
+}
+
+.graph-depth-slider{
+  width:88px;
+}
+
+.graph-depth-value{
+  font-size:.8em;
+  font-weight:700;
+  color:#444;
+  min-width:2.2em;
+  text-align:left;
+}
+
 .graph-empty-state{
   border:1px dashed #c9c9c9;
   border-radius:8px;
@@ -263,9 +287,132 @@
 
 .graph-layout{
   display:grid;
-  grid-template-columns: minmax(0, 1fr) 180px;
+  grid-template-columns: minmax(0, 1fr) 240px;
   gap:10px;
   min-height:430px;
+}
+
+/* ╭──────────  Panel de detalle: desviacion vs baseline (SPEC-005 FR-5)  ──────────╮
+
+   Escala divergente: dos hues opuestos mas un punto medio gris neutro, con la misma
+   cantidad de pasos por brazo. Ambos brazos validados como rampas ordinales contra la
+   superficie real del panel (#fafafa): lightness monotona, delta-L >= 0.06, extremo
+   claro >= 2:1, un solo hue.
+
+   El brazo azul son los pasos 250/400/550 de la rampa azul documentada. El brazo rojo
+   se derivo por snap-to-passing: #f2a6a5 quedaba en 1.87:1, bajo el piso de 2:1.
+
+   El color nunca carga el significado solo: cada fila lleva el valor y la desviacion en
+   texto, y el texto usa tokens de tinta, nunca el color de la marca.                    */
+.graph-detail-id{
+  font-weight:700;
+  color:#0b0b0b;
+  word-break:break-word;
+  margin-bottom:4px;
+}
+
+.graph-detail-degree{
+  color:#52514e;
+  font-size:.95em;
+}
+
+.graph-detail-relation{
+  color:#898781;
+  font-size:.9em;
+}
+
+.graph-detail-section{
+  margin-top:10px;
+  margin-bottom:2px;
+  font-weight:700;
+  color:#0b0b0b;
+}
+
+.graph-detail-muted{
+  color:#898781;
+  font-size:.9em;
+  margin-bottom:6px;
+}
+
+.graph-metric-rows{
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+  margin-bottom:10px;
+}
+
+.graph-metric-row-name{
+  color:#0b0b0b;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+.graph-metric-row-figures{
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+
+.graph-metric-row-track{
+  position:relative;
+  flex:1;
+  min-width:0;
+  height:8px;
+  border-radius:2px;
+  background:#f0efec;                 /* punto medio neutro del par divergente */
+}
+
+/* Marca del promedio: el ancla desde la que crece cada brazo. */
+.graph-metric-row-track::before{
+  content:'';
+  position:absolute;
+  left:50%;
+  top:-1px;
+  bottom:-1px;
+  width:1px;
+  background:#c3c2b7;
+}
+
+.graph-metric-row-fill{
+  position:absolute;
+  top:0;
+  bottom:0;
+  border-radius:2px;
+  background:transparent;
+}
+
+.graph-metric-row-value{
+  color:#0b0b0b;
+  font-variant-numeric:tabular-nums;
+}
+
+.graph-metric-row-deviation{
+  color:#52514e;
+  font-variant-numeric:tabular-nums;
+  min-width:3.6em;
+  text-align:right;
+}
+
+/* Brazo "preocupante" (rojo) */
+.graph-metric-row[data-valence="concerning"][data-step="1"] .graph-metric-row-fill{ background:#eb9c9b; }
+.graph-metric-row[data-valence="concerning"][data-step="2"] .graph-metric-row-fill{ background:#e34948; }
+.graph-metric-row[data-valence="concerning"][data-step="3"] .graph-metric-row-fill{ background:#a92d2c; }
+
+/* Brazo "tranquilizador" (azul) */
+.graph-metric-row[data-valence="reassuring"][data-step="1"] .graph-metric-row-fill{ background:#86b6ef; }
+.graph-metric-row[data-valence="reassuring"][data-step="2"] .graph-metric-row-fill{ background:#3987e5; }
+.graph-metric-row[data-valence="reassuring"][data-step="3"] .graph-metric-row-fill{ background:#1c5cab; }
+
+/* Alto contraste: el sistema descarta los rellenos, asi que la barra pasa a borde y el
+   significado queda en el numero, que siempre estuvo ahi. */
+@media (forced-colors: active){
+  .graph-metric-row-track{
+    border:1px solid CanvasText;
+  }
+  .graph-metric-row-fill{
+    border:2px solid CanvasText;
+  }
 }
 
 .graph-sidebar,

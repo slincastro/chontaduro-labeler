@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const ObjectTypeMetricPython: Metric = {
   name: 'objectTypePython',
+  polarity: 'neutral',
   description: 'Identifica el tipo de objeto predominante en un archivo Python.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

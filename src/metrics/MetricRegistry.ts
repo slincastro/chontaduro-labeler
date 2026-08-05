@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { Metric, MetricResult } from './Metric';
+import { Metric, MetricPolarity, MetricResult } from './Metric';
 
 /**
  * Registry for code metrics that supports common metrics and language-specific metrics.
@@ -126,5 +126,25 @@ export class MetricRegistry {
    */
   public getSupportedLanguages(): string[] {
     return Array.from(this.languageMetrics.keys());
+  }
+
+  /**
+   * Polarity of every registered metric, keyed by metric name.
+   *
+   * The graph detail panel needs this to know which direction of a deviation is bad. It is
+   * derived from the registry rather than duplicated in the webview, so a metric declares its
+   * polarity in exactly one place (SPEC-005 §10.1.2).
+   */
+  public getMetricPolarities(): Record<string, MetricPolarity> {
+    const polarities: Record<string, MetricPolarity> = {};
+
+    const collect = (metric: Metric) => {
+      polarities[metric.name] = metric.polarity;
+    };
+
+    this.commonMetrics.forEach(collect);
+    this.languageMetrics.forEach((metricsForLanguage) => metricsForLanguage.forEach(collect));
+
+    return polarities;
   }
 }

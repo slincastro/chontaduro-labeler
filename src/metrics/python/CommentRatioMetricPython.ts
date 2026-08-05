@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 export const CommentRatioMetricPython: Metric = {
   name: 'commentRatioPython',
+  polarity: 'higher-is-better',
   description: 'la proporción de líneas de comentarios respecto al total de líneas de código en Python.',
   extract(document: vscode.TextDocument): MetricResult {
     const totalLines = document.lineCount;

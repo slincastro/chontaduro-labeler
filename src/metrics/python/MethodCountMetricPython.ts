@@ -89,6 +89,7 @@ function removeStringsAndComments(text: string): string {
 
 export const MethodCountMetricPython: Metric = {
   name: 'methodCount',
+  polarity: 'higher-is-worse',
   description: 'El número total de métodos y funciones definidos en código Python.',
 
   extract(document: vscode.TextDocument): MetricResult {

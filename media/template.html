@@ -81,6 +81,14 @@
       <div class="graph-canvas-wrapper">
         <div class="graph-toolbar">
           <div id="graphStatus" class="graph-status">Load a graph snapshot to start exploring.</div>
+          <div id="graphDepthControl" class="graph-depth-control" hidden>
+            <label class="graph-depth-label" for="graphDepthSlider">Depth</label>
+            <input id="graphDepthSlider" class="graph-depth-slider" type="range"
+                   min="1" max="5" step="1" value="1"
+                   oninput="applyGraphFocusDepth(this.value)" />
+            <span id="graphDepthValue" class="graph-depth-value">1</span>
+          </div>
+          <button id="clearSelectionBtn" class="graph-btn" onclick="clearGraphSelection()" hidden>Clear selection</button>
           <button class="graph-btn" onclick="fitGraphToScreen()">Fit to screen</button>
         </div>
         <div id="graphViewport" class="graph-viewport">
@@ -134,6 +142,7 @@
   </div>
   {{/if}}
 
+  <script src="{{graphFiltersUri}}" nonce="{{nonce}}"></script>
   <script src="{{jsUri}}" nonce="{{nonce}}"></script>
 </body>
 </html>
