@@ -26,6 +26,7 @@ import {
   OpenGraphNodeFileHandler,
   SaveGraphViewStateHandler,
   LoadGraphViewStateHandler,
+  GraphLayoutSummaryHandler,
   StartOpenAIRequestHandler,
   EndOpenAIRequestHandler,
   HighlightDuplicatedCodeHandler,
@@ -238,6 +239,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     this.messageHandlerRegistry.registerHandler('openGraphNodeFile', new OpenGraphNodeFileHandler());
     this.messageHandlerRegistry.registerHandler('saveGraphViewState', new SaveGraphViewStateHandler());
     this.messageHandlerRegistry.registerHandler('loadGraphViewState', new LoadGraphViewStateHandler());
+    this.messageHandlerRegistry.registerHandler('graphLayoutSummary', new GraphLayoutSummaryHandler());
     this.messageHandlerRegistry.registerHandler('startOpenAIRequest', new StartOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('endOpenAIRequest', new EndOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('highlightDuplicatedCode', new HighlightDuplicatedCodeHandler());
@@ -639,6 +641,10 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
       output.appendLine(`graphFocusDepthChanged depth=${state.focusDepth ?? 'default'}`);
     }
 
+    if (previous.layoutMode !== state.layoutMode) {
+      output.appendLine(`graphLayoutModeChanged mode=${state.layoutMode ?? 'circular'}`);
+    }
+
     const targets = this.surfaces.liveSurfaces().filter((surface) => surface !== originSurface);
     if (targets.length > 0) {
       output.appendLine(`graphFiltersSynced from=${originSurface ?? 'unknown'} to=${targets.join(',')}`);
@@ -698,6 +704,28 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     } catch (error: any) {
       vscode.window.showErrorMessage(`Failed to open latest run detail report: ${error?.message ?? String(error)}`);
     }
+  }
+
+  /**
+   * Role classification summary of the semantic layout (SPEC-006 NFR-5). The webview only sends
+   * it when the result actually changes, so this does not fire on every repaint.
+   */
+  public logGraphLayoutSummary(summary: {
+    hasAnchors?: boolean;
+    anchorCounts?: Record<string, number>;
+    unclassifiedCount?: number;
+  }): void {
+    if (!summary?.hasAnchors) {
+      output.appendLine('graphLayoutNoAnchors');
+      return;
+    }
+
+    const counts = summary.anchorCounts ?? {};
+    output.appendLine(
+      `graphLayoutAnchors entrypoint=${counts.entrypoint ?? 0} persistence=${counts.persistence ?? 0} ` +
+      `messaging=${counts.messaging ?? 0} external=${counts.external ?? 0} ` +
+      `unclassified=${summary.unclassifiedCount ?? 0}`
+    );
   }
 
   public sendWorkspaceFileSummary(): void {

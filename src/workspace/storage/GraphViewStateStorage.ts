@@ -13,6 +13,8 @@ export interface GraphViewState {
   selectedNodeId?: string;
   /** Rings of relations kept around the selected node. 0 means "no focus" (SPEC-005 FR-3). */
   focusDepth?: number;
+  /** Graph drawing mode. `semantic` is the experimental View 2.0 (SPEC-006 FR-7). */
+  layoutMode?: 'circular' | 'semantic';
   zoom?: number;
   panX?: number;
   panY?: number;
@@ -30,7 +32,8 @@ export class GraphViewStateStorage {
       minMetricValue: 0,
       searchText: '',
       excludeTestFiles: false,
-      focusDepth: 1
+      focusDepth: 1,
+      layoutMode: 'circular'
     });
   }
 

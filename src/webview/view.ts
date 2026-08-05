@@ -23,6 +23,7 @@ export class Webview {
     const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','styles.css')).toString();
     const jsUri  = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','webview.js')).toString();
     const graphFiltersUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','graph-filters.js')).toString();
+    const graphLayoutUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','graph-layout.js')).toString();
 
     const isSidebar = context.surface === 'sidebar';
     const sidebarMode = isSidebar ? (context.sidebarMode ?? 'file') : undefined;
@@ -39,6 +40,7 @@ export class Webview {
       cssUri,
       jsUri,
       graphFiltersUri,
+      graphLayoutUri,
       nonce: this.nonce()
     });
   }

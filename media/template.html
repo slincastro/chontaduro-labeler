@@ -88,11 +88,21 @@
                    oninput="applyGraphFocusDepth(this.value)" />
             <span id="graphDepthValue" class="graph-depth-value">1</span>
           </div>
+          <label class="graph-layout-toggle" title="Experimental: posiciona cada nodo segun su rol arquitectonico">
+            <input type="checkbox" id="graphLayoutToggle" onchange="applyGraphLayoutMode(this.checked)" />
+            View 2.0
+          </label>
           <button id="clearSelectionBtn" class="graph-btn" onclick="clearGraphSelection()" hidden>Clear selection</button>
           <button class="graph-btn" onclick="fitGraphToScreen()">Fit to screen</button>
         </div>
         <div id="graphViewport" class="graph-viewport">
           <svg id="graphSvg" class="graph-svg"></svg>
+          <div id="graphAxisLabels" class="graph-axis-labels" hidden aria-hidden="true">
+            <span class="graph-axis-label graph-axis-left">Entrypoints</span>
+            <span class="graph-axis-label graph-axis-right">Persistence</span>
+            <span class="graph-axis-label graph-axis-top">Messaging</span>
+            <span class="graph-axis-label graph-axis-bottom">External</span>
+          </div>
         </div>
       </div>
 
@@ -143,6 +153,7 @@
   {{/if}}
 
   <script src="{{graphFiltersUri}}" nonce="{{nonce}}"></script>
+  <script src="{{graphLayoutUri}}" nonce="{{nonce}}"></script>
   <script src="{{jsUri}}" nonce="{{nonce}}"></script>
 </body>
 </html>

@@ -264,6 +264,60 @@
   text-align:left;
 }
 
+.graph-layout-toggle{
+  display:flex;
+  align-items:center;
+  gap:4px;
+  flex:none;
+  font-size:.8em;
+  color:#52514e;
+  cursor:pointer;
+  white-space:nowrap;
+}
+
+/* ╭──── Rotulos de los ejes semanticos (SPEC-006 FR-5) ────╮
+   Viven fuera del SVG a proposito: no deben desplazarse con el pan ni escalar con el zoom,
+   porque nombran los bordes del canvas, no el contenido.                                    */
+.graph-axis-labels{
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+
+.graph-axis-label{
+  position:absolute;
+  font-size:.72em;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  color:#898781;
+}
+
+.graph-axis-left{
+  left:4px;
+  top:50%;
+  transform:translateY(-50%) rotate(180deg);
+  writing-mode:vertical-rl;
+}
+
+.graph-axis-right{
+  right:4px;
+  top:50%;
+  transform:translateY(-50%);
+  writing-mode:vertical-rl;
+}
+
+.graph-axis-top{
+  top:4px;
+  left:50%;
+  transform:translateX(-50%);
+}
+
+.graph-axis-bottom{
+  bottom:4px;
+  left:50%;
+  transform:translateX(-50%);
+}
+
 .graph-empty-state{
   border:1px dashed #c9c9c9;
   border-radius:8px;

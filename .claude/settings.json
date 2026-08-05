@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(perl -0pi -e \"s/return deriveSidebarMode\\\\\\(this\\\\.dashboard\\\\.isOpen\\\\\\);/return deriveSidebarMode\\(this.dashboard.isVisible\\);/; s/      command: 'dashboardVisibilityChanged',\\\\n      isOpen: this\\\\.dashboard\\\\.isOpen/      command: 'dashboardVisibilityChanged',\\\\n      isVisible: this.dashboard.isVisible/g\" src/extension.ts)",
-      "Bash(perl -0pi -e \"s/isDashboardOpen/isDashboardVisible/g; s/isDashboardVisible = Boolean\\\\\\(msg\\\\.isOpen\\\\\\);/isDashboardVisible = Boolean\\(msg.isVisible\\);/\" media/webview.js)"
+      "Bash(perl -0pi -e \"s/isDashboardOpen/isDashboardVisible/g; s/isDashboardVisible = Boolean\\\\\\(msg\\\\.isOpen\\\\\\);/isDashboardVisible = Boolean\\(msg.isVisible\\);/\" media/webview.js)",
+      "Bash(node --check media/graph-layout.js)"
     ]
   }
 }

@@ -30,6 +30,7 @@
     selectedNodeId: undefined,
     selectedEdgeId: undefined,
     focusDepth: 1,
+    layoutMode: 'circular',
     zoom: 1,
     panX: 0,
     panY: 0
@@ -40,6 +41,8 @@
   let graphPointerDownX = 0;
   let graphPointerDownY = 0;
   let graphPointerPanned = false;
+  let lastSemanticLayout = null;
+  let lastLoggedLayoutSummary = '';
 
   /* ╭────────── Utilidades de UI ──────────╮ */
 
@@ -96,6 +99,58 @@
 
   function currentSidebarMode() {
     return isDashboardVisible ? 'filters' : 'file';
+  }
+
+  /**
+   * View 2.0 (SPEC-006 FR-1). Solo cambia el dibujo: filtros, profundidad, seleccion y zoom
+   * quedan intactos.
+   */
+  function applyGraphLayoutMode(useSemantic) {
+    const mode = useSemantic ? 'semantic' : 'circular';
+    if (mode === normalizeLayoutMode(graphState.layoutMode)) {
+      return;
+    }
+
+    graphState.layoutMode = mode;
+    lastLoggedLayoutSummary = '';
+    updateLayoutControls();
+    persistGraphViewState();
+    renderGraph(false);
+  }
+
+  function updateLayoutControls() {
+    const mode = normalizeLayoutMode(graphState.layoutMode);
+    const isSemantic = mode === 'semantic';
+
+    const toggle = document.getElementById('graphLayoutToggle');
+    if (toggle) {
+      toggle.checked = isSemantic;
+    }
+
+    // Los rotulos solo tienen sentido cuando la posicion codifica algo (FR-5).
+    const axisLabels = document.getElementById('graphAxisLabels');
+    if (axisLabels) {
+      axisLabels.hidden = !(isSemantic && lastSemanticLayout?.hasAnchors);
+    }
+  }
+
+  /**
+   * Traza el resumen de clasificacion una sola vez por resultado distinto, para que arrastrar el
+   * zoom o repintar no llene el output channel (NFR-5).
+   */
+  function reportLayoutSummary(layout) {
+    const counts = layout.anchorCounts;
+    const signature = `${layout.hasAnchors}|${counts.entrypoint}|${counts.persistence}|${counts.messaging}|${counts.external}|${layout.unclassifiedCount}`;
+    if (signature === lastLoggedLayoutSummary) {
+      return;
+    }
+
+    lastLoggedLayoutSummary = signature;
+    send('graphLayoutSummary', {
+      hasAnchors: layout.hasAnchors,
+      anchorCounts: counts,
+      unclassifiedCount: layout.unclassifiedCount
+    });
   }
 
   /**
@@ -837,10 +892,14 @@
     if (metricValue) metricValue.value = String(graphState.minMetricValue || 0);
     if (searchInput) searchInput.value = graphState.searchText || '';
     if (excludeTests) excludeTests.checked = Boolean(graphState.excludeTestFiles);
+
+    updateLayoutControls();
   }
 
-  /* Provided by media/graph-filters.js, loaded before this script. */
+  /* Provided by media/graph-filters.js and media/graph-layout.js, loaded before this script. */
   const graphFilters = globalThis.ChontaduroGraphFilters;
+  const graphLayout = globalThis.ChontaduroGraphLayout;
+  const normalizeLayoutMode = graphLayout.normalizeLayoutMode;
   const isTestFilePath = graphFilters.isTestFilePath;
   const normalizeFocusDepth = graphFilters.normalizeFocusDepth;
 
@@ -967,7 +1026,34 @@
     return applySelectedNodeFocus(getBaseFilteredGraph());
   }
 
+  /**
+   * Layout semantico sobre el grafo a nivel de filtro. Devuelve null cuando no aplica, de modo
+   * que el llamador cae al circular: modo apagado, sin snapshot, o sin ninguna ancla (FR-6).
+   */
+  function computeSemanticNodePositions(width, height) {
+    if (!graphSnapshot) {
+      return null;
+    }
+
+    const layout = graphLayout.computeGraphLayout(getBaseFilteredGraph(), width, height);
+    lastSemanticLayout = layout;
+    reportLayoutSummary(layout);
+
+    return layout.hasAnchors ? layout.positions : null;
+  }
+
   function computeNodePositions(nodes, width, height) {
+    if (normalizeLayoutMode(graphState.layoutMode) === 'semantic') {
+      // Las posiciones cubren el conjunto filtrado completo, que es un superconjunto del
+      // enfocado, asi que todo nodo dibujado tiene entrada.
+      const semantic = computeSemanticNodePositions(width, height);
+      if (semantic) {
+        return semantic;
+      }
+    } else {
+      lastSemanticLayout = null;
+    }
+
     const map = new Map();
     if (nodes.length === 0) {
       return map;
@@ -1167,6 +1253,9 @@
       root.appendChild(line);
     }
 
+    // Las etiquetas se corren en Y para no pisarse; las que no encuentran hueco se omiten.
+    const labelPlacements = graphLayout.resolveLabelPlacements(filteredGraph.nodes, positions);
+
     for (const node of filteredGraph.nodes) {
       const pos = positions.get(node.id);
       if (!pos) {
@@ -1176,7 +1265,7 @@
       const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       circle.setAttribute('cx', String(pos.x));
       circle.setAttribute('cy', String(pos.y));
-      const radius = Math.max(6, Math.min(20, 6 + ((node.inDegree + node.outDegree) * 0.8)));
+      const radius = graphLayout.nodeRadius(node);
       circle.setAttribute('r', String(radius));
       circle.setAttribute('class', `graph-node ${node.id.startsWith('external:') || node.id.startsWith('unresolved:') ? 'external' : ''} ${graphState.selectedNodeId === node.id ? 'selected' : ''}`);
       circle.addEventListener('click', (event) => {
@@ -1193,9 +1282,14 @@
       });
       root.appendChild(circle);
 
+      const placement = labelPlacements.get(node.id);
+      if (!placement || !placement.visible) {
+        continue;
+      }
+
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       text.setAttribute('x', String(pos.x + radius + 2));
-      text.setAttribute('y', String(pos.y + 3));
+      text.setAttribute('y', String(placement.y));
       text.setAttribute('class', 'graph-label');
       text.textContent = node.label;
       root.appendChild(text);
@@ -1209,9 +1303,20 @@
       showNodeDetails(selectedNode, filteredGraph);
     }
 
+    updateLayoutControls();
+
     const totalPythonNodes = graphSnapshot?.nodes?.length || 0;
     const pythonFilesHint = workspacePythonFiles > 0 ? ` | Python files: ${workspacePythonFiles}` : '';
-    updateGraphStatus(`Nodes: ${filteredGraph.nodes.length}/${totalPythonNodes} | Edges: ${filteredGraph.edges.length}${pythonFilesHint}`);
+    const baseStatus = `Nodes: ${filteredGraph.nodes.length}/${totalPythonNodes} | Edges: ${filteredGraph.edges.length}${pythonFilesHint}`;
+
+    // FR-6: sin anclas el layout semantico amontonaria todo en el centro, asi que se cae al
+    // circular y se dice por que, en lugar de mostrar un dibujo roto sin explicacion.
+    const semanticRequested = normalizeLayoutMode(graphState.layoutMode) === 'semantic';
+    if (semanticRequested && lastSemanticLayout && !lastSemanticLayout.hasAnchors) {
+      updateGraphStatus(`${baseStatus} | View 2.0: no package roles recognised in these files, using the circular layout.`);
+    } else {
+      updateGraphStatus(baseStatus);
+    }
     renderGraphCharts(baseFilteredGraph);
     if (shouldPersist) {
       persistGraphViewState();
@@ -1380,7 +1485,7 @@
         continue;
       }
 
-      const radius = Math.max(6, Math.min(20, 6 + ((node.inDegree + node.outDegree) * 0.8)));
+      const radius = graphLayout.nodeRadius(node);
       minX = Math.min(minX, pos.x - radius);
       minY = Math.min(minY, pos.y - radius);
       maxX = Math.max(maxX, pos.x + radius);
@@ -1454,6 +1559,7 @@
         excludeTestFiles: graphState.excludeTestFiles,
         selectedNodeId: graphState.selectedNodeId,
         focusDepth: normalizeFocusDepth(graphState.focusDepth),
+        layoutMode: normalizeLayoutMode(graphState.layoutMode),
         zoom: graphState.zoom,
         panX: graphState.panX,
         panY: graphState.panY
@@ -1544,6 +1650,7 @@
   window.resetGraphFilters = resetGraphFilters;
   window.clearGraphSelection = clearGraphSelection;
   window.applyGraphFocusDepth = applyGraphFocusDepth;
+  window.applyGraphLayoutMode = applyGraphLayoutMode;
   window.fitGraphToScreen = fitGraphToScreen;
   window.openSelectedGraphNodeFile = openSelectedGraphNodeFile;
 

@@ -1,0 +1,208 @@
+import * as assert from 'assert';
+
+// Plain JS module shared with the webview; required rather than imported because it is not
+// part of the TypeScript program.
+const graphLayout = require('../../../media/graph-layout') as {
+  resolveLabelPlacements(nodes: LabelNode[], positions: Map<string, Point>): Map<string, Placement>;
+  estimateLabelWidth(text: string): number;
+  nodeRadius(node: { inDegree?: number, outDegree?: number }): number;
+  LABEL_LINE_HEIGHT: number;
+  LABEL_MAX_OFFSET: number;
+};
+
+interface LabelNode { id: string; label?: string; inDegree?: number; outDegree?: number; }
+interface Point { x: number; y: number; }
+interface Placement { y: number; visible: boolean; }
+
+const {
+  resolveLabelPlacements,
+  estimateLabelWidth,
+  nodeRadius,
+  LABEL_LINE_HEIGHT,
+  LABEL_MAX_OFFSET
+} = graphLayout;
+
+function node(id: string, inDegree = 0, outDegree = 0): LabelNode {
+  return { id, label: id, inDegree, outDegree };
+}
+
+/** The box a label occupies, mirroring what the placer reserves. */
+function labelBox(nodeItem: LabelNode, point: Point, placement: Placement) {
+  const left = point.x + nodeRadius(nodeItem) + 2;
+  return {
+    left,
+    right: left + estimateLabelWidth(nodeItem.label || nodeItem.id),
+    top: placement.y - (LABEL_LINE_HEIGHT / 2),
+    bottom: placement.y + (LABEL_LINE_HEIGHT / 2)
+  };
+}
+
+function overlaps(a: ReturnType<typeof labelBox>, b: ReturnType<typeof labelBox>) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+function assertNoVisibleOverlap(nodes: LabelNode[], positions: Map<string, Point>) {
+  const placements = resolveLabelPlacements(nodes, positions);
+  const visible = nodes
+    .filter((item) => placements.get(item.id)?.visible)
+    .map((item) => ({ item, box: labelBox(item, positions.get(item.id)!, placements.get(item.id)!) }));
+
+  for (let i = 0; i < visible.length; i++) {
+    for (let j = i + 1; j < visible.length; j++) {
+      assert.ok(
+        !overlaps(visible[i].box, visible[j].box),
+        `${visible[i].item.id} and ${visible[j].item.id} still overlap`
+      );
+    }
+  }
+
+  return { placements, visibleCount: visible.length };
+}
+
+suite('Node radius Test Suite', () => {
+  test('Should grow with degree between the documented bounds', () => {
+    assert.strictEqual(nodeRadius({ inDegree: 0, outDegree: 0 }), 6);
+    assert.strictEqual(nodeRadius({ inDegree: 2, outDegree: 3 }), 10);
+    assert.strictEqual(nodeRadius({ inDegree: 50, outDegree: 50 }), 20);
+  });
+
+  test('Should tolerate a node with no degree fields', () => {
+    assert.strictEqual(nodeRadius({}), 6);
+  });
+});
+
+suite('Label width estimate Test Suite', () => {
+  test('Should grow with the text length', () => {
+    assert.ok(estimateLabelWidth('order_repository') > estimateLabelWidth('main'));
+  });
+
+  test('Should never report a zero width', () => {
+    assert.ok(estimateLabelWidth('') > 0);
+    assert.ok(estimateLabelWidth(undefined as unknown as string) > 0);
+  });
+});
+
+suite('Label placement Test Suite', () => {
+  test('Should keep a lone label at its natural position', () => {
+    const nodes = [node('main.py')];
+    const positions = new Map([['main.py', { x: 100, y: 200 }]]);
+
+    const placements = resolveLabelPlacements(nodes, positions);
+    assert.strictEqual(placements.get('main.py')!.visible, true);
+    assert.strictEqual(placements.get('main.py')!.y, 203);
+  });
+
+  test('Should nudge a colliding label on the Y axis', () => {
+    // Same y and overlapping x ranges: the second label has to move.
+    const nodes = [node('app/api/first_endpoint.py'), node('app/api/second_endpoint.py')];
+    const positions = new Map([
+      ['app/api/first_endpoint.py', { x: 100, y: 200 }],
+      ['app/api/second_endpoint.py', { x: 130, y: 200 }]
+    ]);
+
+    const { placements, visibleCount } = assertNoVisibleOverlap(nodes, positions);
+
+    assert.strictEqual(visibleCount, 2, 'both labels should still be shown');
+    const ys = nodes.map((item) => placements.get(item.id)!.y);
+    assert.notStrictEqual(ys[0], ys[1], 'one of them should have moved');
+  });
+
+  test('Should not move a label that does not collide', () => {
+    // Far enough apart on x that the boxes never meet.
+    const nodes = [node('a.py'), node('b.py')];
+    const positions = new Map([
+      ['a.py', { x: 100, y: 200 }],
+      ['b.py', { x: 600, y: 200 }]
+    ]);
+
+    const placements = resolveLabelPlacements(nodes, positions);
+    assert.strictEqual(placements.get('a.py')!.y, 203);
+    assert.strictEqual(placements.get('b.py')!.y, 203);
+  });
+
+  test('Should never move a label further than the documented offset', () => {
+    const nodes = Array.from({ length: 8 }, (_, index) => node(`app/api/endpoint_${index}.py`));
+    const positions = new Map(nodes.map((item, index) => [item.id, { x: 100 + index * 6, y: 200 }]));
+
+    const placements = resolveLabelPlacements(nodes, positions);
+
+    for (const item of nodes) {
+      const placement = placements.get(item.id)!;
+      if (!placement.visible) {
+        continue;
+      }
+      const drift = Math.abs(placement.y - (200 + 3));
+      assert.ok(drift <= LABEL_MAX_OFFSET, `${item.id} drifted ${drift}px from its node`);
+    }
+  });
+
+  test('Should hide labels instead of stacking them when there is no room', () => {
+    // Twenty nodes on the same row: the offsets available cannot fit them all, so some labels
+    // must be dropped rather than drawn on top of each other.
+    const nodes = Array.from({ length: 20 }, (_, index) => node(`app/domain/entity_${index}.py`));
+    const positions = new Map(nodes.map((item, index) => [item.id, { x: 100 + index * 4, y: 200 }]));
+
+    const { placements, visibleCount } = assertNoVisibleOverlap(nodes, positions);
+
+    assert.ok(visibleCount < 20, 'some labels should have been hidden');
+    assert.ok(visibleCount > 0, 'at least one label should survive');
+    assert.strictEqual(placements.size, 20, 'every node still gets a placement decision');
+  });
+
+  test('Should keep the label of the busiest node when one has to go', () => {
+    // A hub and a leaf competing for the same spot: the hub keeps its name.
+    const hub = node('app/services/hub.py', 20, 20);
+    const leaf = node('app/domain/leaf.py', 0, 1);
+    const positions = new Map([
+      [hub.id, { x: 100, y: 200 }],
+      [leaf.id, { x: 104, y: 200 }]
+    ]);
+
+    const placements = resolveLabelPlacements([leaf, hub], positions);
+
+    assert.strictEqual(placements.get(hub.id)!.y, 203, 'the hub should hold the natural position');
+    assert.notStrictEqual(placements.get(leaf.id)!.y, 203);
+  });
+
+  test('Should place labels reproducibly regardless of input order', () => {
+    const nodes = Array.from({ length: 10 }, (_, index) => node(`app/api/endpoint_${index}.py`, index));
+    const positions = new Map(nodes.map((item, index) => [item.id, { x: 100 + index * 8, y: 200 }]));
+
+    const straight = resolveLabelPlacements(nodes, positions);
+    const reversed = resolveLabelPlacements([...nodes].reverse(), positions);
+
+    for (const item of nodes) {
+      assert.deepStrictEqual(
+        reversed.get(item.id),
+        straight.get(item.id),
+        `${item.id} was placed differently when the input order changed`
+      );
+    }
+  });
+
+  test('Should skip nodes with no resolved position', () => {
+    const nodes = [node('present.py'), node('missing.py')];
+    const positions = new Map([['present.py', { x: 100, y: 200 }]]);
+
+    const placements = resolveLabelPlacements(nodes, positions);
+
+    assert.strictEqual(placements.has('present.py'), true);
+    assert.strictEqual(placements.has('missing.py'), false);
+  });
+
+  test('Should tolerate an empty node list', () => {
+    assert.strictEqual(resolveLabelPlacements([], new Map()).size, 0);
+  });
+
+  test('Should account for the node radius when reserving the label box', () => {
+    // A big node pushes its own label further right, which changes who it can collide with.
+    const big = node('app/services/hub.py', 20, 20);
+    const small = node('app/domain/leaf.py');
+    const positions = new Map([
+      [big.id, { x: 100, y: 200 }],
+      [small.id, { x: 100, y: 200 }]
+    ]);
+
+    assertNoVisibleOverlap([big, small], positions);
+  });
+});

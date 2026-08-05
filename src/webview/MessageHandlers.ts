@@ -23,6 +23,7 @@ export interface ILineCountViewProvider {
   openGraphNodeFile(filePath: string): Promise<void>;
   saveGraphViewState(state: any): Promise<void>;
   loadGraphViewState(): Promise<void>;
+  logGraphLayoutSummary(summary: any): void;
   highlightDuplicatedCode(document: vscode.TextDocument, duplicatedBlocks: { startLine: number, endLine: number, blockId?: string }[]): void;
   highlightLoops(document: vscode.TextDocument, loopBlocks: { startLine: number, endLine: number, loopType: string }[]): void;
   highlightMethods(document: vscode.TextDocument, methodBlocks: { startLine: number, endLine: number, size: number, name?: string }[]): void;
@@ -157,6 +158,16 @@ export class SaveGraphViewStateHandler implements MessageHandler {
 export class LoadGraphViewStateHandler implements MessageHandler {
   handle(message: any, provider: ILineCountViewProvider): boolean {
     provider.loadGraphViewState();
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'graphLayoutSummary' message
+ */
+export class GraphLayoutSummaryHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.logGraphLayoutSummary(message ?? {});
     return true;
   }
 }
