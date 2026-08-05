@@ -6,19 +6,16 @@ import { MetricFactory } from '../metrics/MetricFactory';
  * Interface for the LineCountViewProvider to avoid circular dependencies
  */
 export interface ILineCountViewProvider {
-  _view?: vscode.WebviewView;
   navigationManager: any;
-  needsRefactoring: boolean;
   currentLanguageInfo?: any;
   postMessageToCurrentWebview(message: any): void;
   sendWorkspaceFileSummary(): void;
   update(): void;
   navigateFile(direction: 'next' | 'prev'): Promise<void>;
-  openCsvFile(): void; // For backward compatibility
-  openJSONLFile(): void;
   sendSettings(): void;
   saveSettings(settings: { apiKey: string, model: string }): void;
   analyzeWorkspace(): Promise<void>;
+  openDashboard(): void;
   cancelWorkspaceAnalysis(): void;
   openLatestRunDetailReport(): Promise<void>;
   loadWorkspaceGraph(): Promise<void>;
@@ -43,16 +40,6 @@ export class NavigateHandler implements MessageHandler {
 }
 
 /**
- * Handler for the 'toggleRefactoring' message
- */
-export class ToggleRefactoringHandler implements MessageHandler {
-  handle(message: any, provider: ILineCountViewProvider): boolean {
-    provider.needsRefactoring = message.checked;
-    return true;
-  }
-}
-
-/**
  * Handler for the 'webviewReady' message
  */
 export class WebviewReadyHandler implements MessageHandler {
@@ -67,17 +54,6 @@ export class WebviewReadyHandler implements MessageHandler {
     }
     provider.sendDashboardVisibilityToCurrentWebview();
     provider.sendWorkspaceFileSummary();
-    return true;
-  }
-}
-
-/**
- * Handler for the 'openCsvFile' message
- * Note: This now opens the JSONL file for backward compatibility
- */
-export class OpenCsvFileHandler implements MessageHandler {
-  handle(message: any, provider: ILineCountViewProvider): boolean {
-    provider.openCsvFile();
     return true;
   }
 }
@@ -108,6 +84,16 @@ export class SaveSettingsHandler implements MessageHandler {
 export class AnalyzeWorkspaceHandler implements MessageHandler {
   handle(message: any, provider: ILineCountViewProvider): boolean {
     provider.analyzeWorkspace();
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'openDashboard' message
+ */
+export class OpenDashboardHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.openDashboard();
     return true;
   }
 }

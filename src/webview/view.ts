@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as handlebars from 'handlebars';
+import { SurfaceRenderContext } from './WebviewSurfaceRegistry';
 
 export class Webview {
 
@@ -9,12 +10,10 @@ export class Webview {
 
   public getHtml(
     title: string,
-    processedFilesCount: number,
     content: string,
     extensionUri: vscode.Uri,
     webview: vscode.Webview,
-    showGraph: boolean,
-    showWorkspaceSummary: boolean
+    context: SurfaceRenderContext
   ): string {
     const templatePath = path.join(extensionUri.fsPath,'media', 'template.html');
     const raw = fs.readFileSync(templatePath, 'utf8');
@@ -24,12 +23,18 @@ export class Webview {
     const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','styles.css')).toString();
     const jsUri  = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','webview.js')).toString();
 
+    const isSidebar = context.surface === 'sidebar';
+    const sidebarMode = isSidebar ? (context.sidebarMode ?? 'file') : undefined;
+
     return template({
       title,
-      processedFilesCount,
       content,
-      showGraph,
-      showWorkspaceSummary,
+      surface: context.surface,
+      isSidebar,
+      isDashboard: context.surface === 'dashboard',
+      sidebarMode,
+      isFileMode: sidebarMode === 'file',
+      isFiltersMode: sidebarMode === 'filters',
       cssUri,
       jsUri,
       nonce: this.nonce()

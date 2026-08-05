@@ -1,7 +1,10 @@
 import * as vscode from 'vscode';
 
+/**
+ * Cross-surface graph view state. `activeTab` was dropped in SPEC-003: the dashboard no longer
+ * has a tab bar, so there is no tab to remember.
+ */
 export interface GraphViewState {
-  activeTab?: 'metrics' | 'graph';
   relationTypes?: Array<'IMPORTS' | 'EXTENDS'>;
   minMetricName?: string;
   minMetricValue?: number;
@@ -20,7 +23,6 @@ export class GraphViewStateStorage {
 
   public load(): GraphViewState {
     return (this.workspaceState.get<GraphViewState>(GraphViewStateStorage.key) ?? {
-      activeTab: 'metrics',
       relationTypes: ['IMPORTS', 'EXTENDS'],
       minMetricName: '',
       minMetricValue: 0,

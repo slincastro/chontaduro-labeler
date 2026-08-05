@@ -9,12 +9,18 @@
   const vscode = acquireVsCodeApi();
   const GRAPH_MIN_ZOOM = 0.25;
   const GRAPH_MAX_ZOOM = 3;
+
+  /* Which surface this script instance is running in. Set server-side by the template so the
+     same bundle drives both the sidebar and the dashboard (SPEC-003 §9.3). */
+  const SURFACE = document.body.dataset.surface === 'dashboard' ? 'dashboard' : 'sidebar';
+  const isSidebarSurface = SURFACE === 'sidebar';
+  const isDashboardSurface = SURFACE === 'dashboard';
+
   let graphSnapshot = null;
   let workspacePythonFiles = 0;
   let isDashboardOpen = false;
   let graphStateLoaded = false;
   let graphState = {
-    activeTab: 'metrics',
     relationTypes: ['IMPORTS', 'EXTENDS'],
     minMetricName: '',
     minMetricValue: 0,
@@ -52,39 +58,11 @@
   const send = (command, payload = {}) => vscode.postMessage({ command, ...payload });
 
   function navigate(direction)             { send('navigate',              { direction });        }
-  function openCsvFile()                   { send('openCsvFile');                                  }
   function openRunDetailReport()           { send('openRunDetailReport');                          }
   function analyzeWorkspace()              { send('analyzeWorkspace');                             }
   function cancelWorkspaceAnalysis()       { send('cancelWorkspaceAnalysis');                      }
   function loadWorkspaceGraph()            { send('loadWorkspaceGraph');                           }
-
-  function switchMainTab(tab) {
-    const metricsTab = document.getElementById('metricsTab');
-    const graphTab = document.getElementById('graphTab');
-    const metricsBtn = document.getElementById('tabMetricsBtn');
-    const graphBtn = document.getElementById('tabGraphBtn');
-    if (!metricsTab || !graphTab || !metricsBtn || !graphBtn) {
-      return;
-    }
-
-    const isMetrics = tab === 'metrics';
-    metricsTab.classList.toggle('active', isMetrics);
-    graphTab.classList.toggle('active', !isMetrics);
-    metricsBtn.classList.toggle('active', isMetrics);
-    graphBtn.classList.toggle('active', !isMetrics);
-
-    graphState.activeTab = isMetrics ? 'metrics' : 'graph';
-    persistGraphViewState();
-
-    if (!isMetrics) {
-      if (!graphSnapshot) {
-        updateGraphStatus('Loading workspace graph...');
-        loadWorkspaceGraph();
-      } else {
-        renderGraph();
-      }
-    }
-  }
+  function openDashboard()                 { send('openDashboard');                                }
 
   function updateWorkspaceAnalysisStatus(text, isRunning = false) {
     const status = document.getElementById('workspaceAnalysisStatus');
@@ -111,13 +89,88 @@
     }
   }
 
-  function updateGraphFiltersVisibility() {
-    const graphFiltersCard = document.getElementById('graphFiltersCard');
-    if (!graphFiltersCard) {
+  function currentSidebarMode() {
+    return isDashboardOpen ? 'filters' : 'file';
+  }
+
+  /**
+   * Sidebar mode is a pure function of dashboard visibility: graph filters replace the
+   * per-file metrics while the dashboard is open, and the metrics come back when it closes
+   * (SPEC-003 FR-3). Toggling attributes here keeps the transition free of an HTML reload.
+   */
+  function applySidebarMode(mode) {
+    if (!isSidebarSurface) {
       return;
     }
 
-    graphFiltersCard.style.display = isDashboardOpen ? '' : 'none';
+    const isFiltersMode = mode === 'filters';
+    const filtersCard = document.getElementById('graphFiltersCard');
+    const fileMetrics = document.getElementById('fileMetricsSection');
+
+    if (filtersCard) {
+      filtersCard.hidden = !isFiltersMode;
+    }
+    if (fileMetrics) {
+      fileMetrics.hidden = isFiltersMode;
+    }
+
+    document.body.dataset.sidebarMode = mode;
+
+    if (isFiltersMode) {
+      updateFiltersHint();
+    }
+  }
+
+  /**
+   * The sidebar owns the filters but not the canvas, so it reports match counts instead.
+   */
+  function updateFiltersHint() {
+    const hint = document.getElementById('graphFiltersHint');
+    if (!hint) {
+      return;
+    }
+
+    if (!graphSnapshot) {
+      hint.textContent = 'No graph snapshot loaded yet.';
+      return;
+    }
+
+    const filtered = getBaseFilteredGraph();
+    const totalNodes = graphSnapshot.nodes?.length || 0;
+    hint.textContent = `Matching nodes: ${filtered.nodes.length}/${totalNodes} | edges: ${filtered.edges.length}`;
+  }
+
+  /**
+   * Dashboard empty and error states (SPEC-003 FR-7). Passing a message renders the error
+   * variant; omitting it falls back to the "run an analysis first" call to action.
+   */
+  function updateGraphEmptyState(errorMessage) {
+    const emptyState = document.getElementById('graphEmptyState');
+    const layout = document.getElementById('graphLayout');
+    const charts = document.getElementById('graphChartsSection');
+    if (!emptyState) {
+      return;
+    }
+
+    const hasGraph = !!graphSnapshot && Array.isArray(graphSnapshot.nodes) && graphSnapshot.nodes.length > 0;
+    const showEmpty = !hasGraph;
+
+    emptyState.hidden = !showEmpty;
+    if (layout) {
+      layout.hidden = showEmpty;
+    }
+    if (charts) {
+      charts.hidden = showEmpty;
+    }
+
+    if (showEmpty) {
+      const text = document.getElementById('graphEmptyText');
+      if (text) {
+        text.textContent = errorMessage
+          ? `Could not load the graph snapshot: ${errorMessage}`
+          : 'Run a workspace analysis to build the Python relations graph.';
+      }
+    }
   }
 
   function centerGraphOnNode(nodeId, filteredGraph) {
@@ -604,18 +657,21 @@
   }
 
   function updateWorkspaceSummary(summary) {
-    const summaryText = document.getElementById('workspaceSummaryText');
-    const summaryTypes = document.getElementById('workspaceSummaryTypes');
-    if (!summaryText || !summaryTypes) {
-      return;
-    }
-
     const totalFiles = Number(summary?.totalFiles || 0);
     const totalTypes = Number(summary?.totalTypes || 0);
     const typeList = Array.isArray(summary?.byType) ? summary.byType : [];
     const pyEntry = typeList.find((item) => String(item.type || '').toLowerCase() === 'py');
     const pyFiles = Number(pyEntry?.count || 0);
+
+    // Recorded before the element guard: the dashboard has no summary card but still shows
+    // the Python file count in its graph status line.
     workspacePythonFiles = pyFiles;
+
+    const summaryText = document.getElementById('workspaceSummaryText');
+    const summaryTypes = document.getElementById('workspaceSummaryTypes');
+    if (!summaryText || !summaryTypes) {
+      return;
+    }
 
     summaryText.textContent = `Python files: ${pyFiles} | Total files: ${totalFiles} | File types: ${totalTypes}`;
 
@@ -1071,14 +1127,21 @@
     }
   }
 
+  /**
+   * Filter entry point. On the sidebar the change is persisted and the extension echoes it to
+   * the dashboard, which is the surface that owns the canvas (SPEC-003 FR-4).
+   */
   function applyGraphFilters() {
     updateGraphStateFromControls();
     resetGraphSelectionAndView();
     persistGraphViewState();
 
     if (!graphSnapshot) {
+      updateFiltersHint();
       return;
     }
+
+    updateFiltersHint();
     renderGraph(false);
   }
 
@@ -1166,13 +1229,28 @@
     send('openGraphNodeFile', { filePath: node.filePath });
   }
 
+  /**
+   * Drops a persisted selection that is no longer present in the current snapshot
+   * (SPEC-003 FR-6), so a stale run's node never blocks the graph render.
+   */
+  function pruneStaleSelection() {
+    if (!graphState.selectedNodeId || !graphSnapshot?.nodes) {
+      return;
+    }
+
+    const stillExists = graphSnapshot.nodes.some((node) => node.id === graphState.selectedNodeId);
+    if (!stillExists) {
+      graphState.selectedNodeId = undefined;
+      graphState.selectedEdgeId = undefined;
+    }
+  }
+
   function persistGraphViewState() {
     if (!graphStateLoaded) {
       return;
     }
     send('saveGraphViewState', {
       state: {
-        activeTab: graphState.activeTab,
         relationTypes: graphState.relationTypes,
         minMetricName: graphState.minMetricName,
         minMetricValue: graphState.minMetricValue,
@@ -1251,7 +1329,6 @@
 
   // Expose actions for inline onclick handlers in template and rendered metric cards.
   window.navigate = navigate;
-  window.openCsvFile = openCsvFile;
   window.openRunDetailReport = openRunDetailReport;
   window.openSettings = openSettings;
   window.closeSettings = closeSettings;
@@ -1265,7 +1342,7 @@
   window.highlightLambdas = highlightLambdas;
   window.analyzeWorkspace = analyzeWorkspace;
   window.cancelWorkspaceAnalysis = cancelWorkspaceAnalysis;
-  window.switchMainTab = switchMainTab;
+  window.openDashboard = openDashboard;
   window.applyGraphFilters = applyGraphFilters;
   window.resetGraphFilters = resetGraphFilters;
   window.fitGraphToScreen = fitGraphToScreen;
@@ -1288,9 +1365,15 @@
         break;
       case 'workspaceAnalysisStarted':
         updateWorkspaceAnalysisStatus('Analyzing workspace...', true);
+        if (isDashboardSurface) {
+          updateGraphStatus('Workspace analysis running...');
+        }
         break;
       case 'workspaceAnalysisProgress':
         updateWorkspaceAnalysisStatus(`Analyzing ${msg.current}/${msg.total}: ${msg.filePath?.split('/').pop() || ''}`, true);
+        if (isDashboardSurface) {
+          updateGraphStatus(`Workspace analysis running: ${msg.current}/${msg.total}`);
+        }
         break;
       case 'workspaceAnalysisCanceled':
         updateWorkspaceAnalysisStatus('Workspace analysis canceled.', false);
@@ -1304,9 +1387,7 @@
           ? `Run done. analyzed=${summary.filesAnalyzed}, skipped=${summary.filesSkipped}, failed=${summary.filesFailed}, edges=${summary.graphEdgeCount}`
           : 'Workspace analysis completed.';
         updateWorkspaceAnalysisStatus(statusText, false);
-        if (document.getElementById('metricFilterName') || graphState.activeTab === 'graph') {
-          loadWorkspaceGraph();
-        }
+        loadWorkspaceGraph();
         break;
       }
       case 'workspaceFileSummary':
@@ -1314,17 +1395,22 @@
         break;
       case 'dashboardVisibilityChanged':
         isDashboardOpen = Boolean(msg.isOpen);
-        updateGraphFiltersVisibility();
+        applySidebarMode(currentSidebarMode());
         break;
       case 'workspaceGraphLoaded':
         graphSnapshot = msg.snapshot;
+        pruneStaleSelection();
         populateMetricFilterOptions();
         applyControlsFromGraphState();
+        updateGraphEmptyState();
+        updateFiltersHint();
         renderGraph(false);
         break;
       case 'workspaceGraphLoadFailed':
         graphSnapshot = null;
         updateGraphStatus(msg.error || 'Failed to load graph snapshot.');
+        updateGraphEmptyState(msg.error);
+        updateFiltersHint();
         renderGraphCharts({ nodes: [], edges: [] });
         break;
       case 'graphViewStateLoaded': {
@@ -1333,17 +1419,25 @@
           ...(msg.state || {})
         };
         graphStateLoaded = true;
+        pruneStaleSelection();
         applyControlsFromGraphState();
-        switchMainTab(graphState.activeTab || 'metrics');
+        updateFiltersHint();
+        if (graphSnapshot) {
+          renderGraph(false);
+        }
         break;
       }
       case 'graphViewStateSynced': {
+        // Only surfaces other than the origin receive this, so applying it never fights with
+        // the control the user is currently editing.
         graphState = {
           ...graphState,
           ...(msg.state || {})
         };
+        pruneStaleSelection();
         applyControlsFromGraphState();
-        if (graphSnapshot && graphState.activeTab === 'graph') {
+        updateFiltersHint();
+        if (graphSnapshot) {
           renderGraph(false);
         }
         break;
@@ -1361,7 +1455,12 @@
   updateWorkspaceAnalysisStatus('Workspace analysis idle.', false);
   updateWorkspaceSummary({ totalFiles: 0, totalTypes: 0, byType: [] });
   updateGraphStatus('Load a graph snapshot to start exploring.');
-  updateGraphFiltersVisibility();
+  updateGraphEmptyState();
+
+  /* The template already rendered the correct mode; this keeps the client state in sync. */
+  isDashboardOpen = isDashboardSurface || document.body.dataset.sidebarMode === 'filters';
+  applySidebarMode(currentSidebarMode());
+
   send('loadGraphViewState');
   loadWorkspaceGraph();
   setTimeout(() => send('webviewReady'), 100);

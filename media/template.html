@@ -9,28 +9,30 @@
   <link rel="stylesheet" href="{{cssUri}}" />
 </head>
 
-<body style="font-family: sans-serif; padding: 1em;">
-  <div style="margin-top: 1em; display: flex; align-items: center; flex-wrap: wrap; gap: 10px;">
+<body style="font-family: sans-serif; padding: 1em;" data-surface="{{surface}}" data-sidebar-mode="{{sidebarMode}}">
+
+  {{#if isSidebar}}
+  <div class="workspace-actions">
     <button id="analyzeWorkspaceBtn" class="workspace-action-btn" onclick="analyzeWorkspace()">
       Analyze Workspace
     </button>
     <button id="cancelWorkspaceBtn" class="workspace-cancel-btn" style="display: none;" onclick="cancelWorkspaceAnalysis()">
       Cancel
     </button>
+    <button id="openDashboardBtn" class="workspace-secondary-btn" onclick="openDashboard()">
+      Open Dashboard
+    </button>
   </div>
 
   <div id="workspaceAnalysisStatus" class="workspace-analysis-status"></div>
 
-  {{#if showWorkspaceSummary}}
   <section class="workspace-summary-card" id="workspaceSummaryCard">
     <div class="workspace-summary-header">Workspace Summary</div>
     <div id="workspaceSummaryText" class="workspace-summary-text">Loading workspace summary...</div>
     <div id="workspaceSummaryTypes" class="workspace-summary-types"></div>
   </section>
-  {{/if}}
 
-  {{#unless showGraph}}
-  <section class="workspace-summary-card" id="graphFiltersCard">
+  <section class="workspace-summary-card" id="graphFiltersCard" {{#unless isFiltersMode}}hidden{{/unless}}>
     <div class="workspace-summary-header">Graph Filters</div>
 
     <label class="graph-filter-label">Relation Type</label>
@@ -58,25 +60,29 @@
     <div class="graph-actions">
       <button class="graph-btn" onclick="resetGraphFilters()">Reset Filters</button>
     </div>
+
+    <div id="graphFiltersHint" class="graph-filters-hint"></div>
   </section>
-  {{/unless}}
 
-  {{#if showGraph}}
-  <div class="tab-nav">
-    <button id="tabMetricsBtn" class="tab-btn active" onclick="switchMainTab('metrics')">Metrics</button>
-    <button id="tabGraphBtn" class="tab-btn" onclick="switchMainTab('graph')">Graph</button>
-  </div>
-  {{/if}}
-
-  <section id="metricsTab" class="main-tab active">
+  <section id="fileMetricsSection" class="surface-section" {{#if isFiltersMode}}hidden{{/if}}>
     {{{content}}}
   </section>
+  {{/if}}
 
-  {{#if showGraph}}
-  <section id="graphTab" class="main-tab">
-    <div class="graph-layout">
+  {{#if isDashboard}}
+  <section id="graphSection" class="surface-section">
+    <div id="graphEmptyState" class="graph-empty-state" hidden>
+      <div class="graph-empty-title">No workspace graph available</div>
+      <div class="graph-empty-text" id="graphEmptyText">Run a workspace analysis to build the Python relations graph.</div>
+      <button class="workspace-action-btn" onclick="analyzeWorkspace()">Analyze Workspace</button>
+    </div>
+
+    <div class="graph-layout" id="graphLayout">
       <div class="graph-canvas-wrapper">
-        <div id="graphStatus" class="graph-status">Load a graph snapshot to start exploring.</div>
+        <div class="graph-toolbar">
+          <div id="graphStatus" class="graph-status">Load a graph snapshot to start exploring.</div>
+          <button class="graph-btn" onclick="fitGraphToScreen()">Fit to screen</button>
+        </div>
         <div id="graphViewport" class="graph-viewport">
           <svg id="graphSvg" class="graph-svg"></svg>
         </div>
@@ -100,6 +106,7 @@
 
   <p style="color: #888; margin-top: 2em;">Powered&nbsp;by&nbsp;ReFactorial&nbsp;!!</p>
 
+  {{#if isSidebar}}
   <div id="settingsPanel" class="settings-panel">
     <div class="settings-content">
       <div class="settings-header">
@@ -125,6 +132,7 @@
       <button class="settings-button" onclick="saveSettings()">Guardar</button>
     </div>
   </div>
+  {{/if}}
 
   <script src="{{jsUri}}" nonce="{{nonce}}"></script>
 </body>

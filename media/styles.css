@@ -110,13 +110,6 @@
 @keyframes spin{0%{transform:rotate(0deg);}100%{transform:rotate(360deg);}}
 
 
-/* ╭──────────────────────────  Botón CSV reutilizable  ───────────────────────╮ */
-.csv-btn{
-  background:none;border:none;cursor:pointer;color:#0078d7;
-  display:flex;align-items:center;padding:2px 5px;border-radius:4px;font-size:.9em;
-}
-.csv-btn i{margin-right:4px;}
-
 .workspace-action-btn,
 .workspace-cancel-btn{
   border:none;
@@ -197,33 +190,75 @@
   color:#777;
 }
 
-.tab-nav{
+/* Surface sections are toggled with the [hidden] attribute, never with a display class,
+   so the sidebar can switch between file and filters mode without an HTML reload. */
+[hidden]{
+  display:none !important;
+}
+
+.workspace-actions{
+  margin-top:1em;
   display:flex;
-  gap:8px;
-  margin-bottom:10px;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:10px;
 }
 
-.tab-btn{
-  border:1px solid #ccc;
-  background:#f4f4f4;
-  color:#333;
-  padding:6px 10px;
+.workspace-secondary-btn{
+  border:1px solid #1f7a3a;
   border-radius:6px;
+  padding:6px 10px;
   cursor:pointer;
+  font-size:.9em;
+  background:#fff;
+  color:#1f7a3a;
 }
 
-.tab-btn.active{
-  background:#1f7a3a;
-  color:#fff;
-  border-color:#1f7a3a;
+.workspace-secondary-btn:disabled{
+  opacity:.6;
+  cursor:not-allowed;
 }
 
-.main-tab{
-  display:none;
+.graph-filters-hint{
+  margin-top:8px;
+  font-size:.78em;
+  color:#777;
 }
 
-.main-tab.active{
-  display:block;
+.graph-toolbar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  border-bottom:1px solid #eee;
+  padding-right:8px;
+}
+
+.graph-toolbar .graph-status{
+  border-bottom:none;
+  flex:1;
+  min-width:0;
+}
+
+.graph-empty-state{
+  border:1px dashed #c9c9c9;
+  border-radius:8px;
+  background:#fbfbfb;
+  padding:18px;
+  margin-bottom:10px;
+  text-align:center;
+}
+
+.graph-empty-title{
+  font-weight:700;
+  color:#444;
+  margin-bottom:6px;
+}
+
+.graph-empty-text{
+  font-size:.85em;
+  color:#666;
+  margin-bottom:12px;
 }
 
 .graph-layout{

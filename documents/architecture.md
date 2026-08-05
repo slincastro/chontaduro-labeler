@@ -2,14 +2,16 @@
 
 ## 1. Resumen Ejecutivo
 
-Chontaduro Labeler es una extension de VS Code orientada a analisis estatico liviano por archivo, con visualizacion en un Webview lateral y persistencia de etiquetado de metricas en formato JSONL.
+Chontaduro Labeler es una extension de VS Code orientada a analisis estatico de codigo: metricas por archivo en un Webview lateral y analisis de workspace con grafo de relaciones en un panel de editor.
 
 El sistema sigue un modelo de arquitectura por capas dentro del host de VS Code:
 
 - Capa de Integracion VS Code: activacion, comandos, eventos de editor y estado visual (status bar).
-- Capa de Aplicacion: orquestacion de navegacion, renderizado y despacho de mensajes del Webview.
-- Capa de Dominio: catalogo/registro de metricas y extractores por lenguaje.
-- Capa de Infraestructura: persistencia JSONL, decoraciones de resaltado, template HTML/CSS/JS y acceso opcional a OpenAI.
+- Capa de Aplicacion: orquestacion de superficies, navegacion, renderizado y despacho de mensajes del Webview.
+- Capa de Dominio: catalogo/registro de metricas, extractores por lenguaje y extraccion de relaciones.
+- Capa de Infraestructura: artefactos de analisis de workspace, decoraciones de resaltado, template HTML/CSS/JS y acceso opcional a OpenAI.
+
+Nota historica: el plugin nacio como herramienta de etiquetado manual (marcar archivos como "debe refactorizarse" y persistirlos en JSONL). Ese flujo fue retirado; el nombre del paquete conserva la palabra "labeler" por compatibilidad de publicacion.
 
 ## 2. Contexto del Sistema
 
@@ -17,13 +19,16 @@ El sistema sigue un modelo de arquitectura por capas dentro del host de VS Code:
 flowchart LR
 		Dev[Developer in VS Code] -->|Edita/Navega archivos| VSC[VS Code Host]
 		VSC --> Ext[Chontaduro Extension]
-		Ext --> WV[Sidebar Webview UI]
+		Ext --> SB[Sidebar Webview UI]
+		Ext --> DB[Chontaduro Dashboard Panel]
 		Ext --> FS[(Workspace Files)]
-		Ext --> JSONL[(metrics-data/metrics.jsonl)]
+		Ext --> ART[(metrics-data/ artefactos de run y grafo)]
 		Ext --> OpenAI[(OpenAI API opcional)]
 
-		WV -->|Mensajes UI -> comandos| Ext
-		Ext -->|Resultados de metricas + estado| WV
+		SB -->|Mensajes UI -> comandos| Ext
+		DB -->|Mensajes UI -> comandos| Ext
+		Ext -->|Resultados de metricas + estado| SB
+		Ext -->|Snapshot de grafo + estado| DB
 		Ext -->|Decoraciones| VSC
 ```
 
@@ -42,8 +47,9 @@ flowchart LR
 
 - `LineCountViewProvider` en `src/extension.ts`.
 - Coordina:
+	- `WebviewSurfaceRegistry` como unico dueno de las superficies vivas (sidebar y dashboard).
+	- `DashboardPanelController` para el ciclo de vida del panel de editor.
 	- `NavigationManager` para recorrido de archivos.
-	- `MetricsJSONLManager` para persistencia.
 	- `MetricsRenderer` para construir HTML dinamico de metricas.
 	- `MessageHandlerRegistry` para comandos entrantes desde Webview.
 
@@ -53,17 +59,20 @@ flowchart LR
 - `src/metrics/MetricRegistry.ts`: registro singleton de metricas comunes y especificas por lenguaje.
 - `src/metrics/MetricFactory.ts`: bootstrap del catalogo por lenguaje.
 
-### 3.4 Persistencia y navegacion
+### 3.4 Navegacion y persistencia
 
-- `src/jsonl/MetricsJSONLManager.ts`: crea y escribe `metrics-data/metrics.jsonl`.
-- `src/navigation/NavigationManager.ts`: carga lista de archivos del proyecto, navega previo/siguiente y dispara guardado al avanzar.
+- `src/navigation/NavigationManager.ts`: carga la lista de archivos del proyecto y navega previo/siguiente. No escribe nada a disco.
+- `src/workspace/storage/WorkspaceGraphStorage.ts`: unico escritor de `metrics-data/` (runs y snapshot de grafo).
+- `src/workspace/storage/GraphViewStateStorage.ts`: estado de vista del grafo en `workspaceState`.
 
 ### 3.5 Presentacion y UX tecnica
 
 - `src/metrics/renderization/MetricsRenderer.ts`: extrae metricas, ordena y renderiza bloques colapsables.
 - `src/highlight/HighlightManager.ts`: decoraciones de editor para duplicacion, metodos, loops, constructores y profundidad.
-- `src/webview/view.ts`: compila `media/template.html` con Handlebars e inyecta recursos.
-- `media/webview.js`: logica cliente de UI y postMessage.
+- `src/webview/view.ts`: compila `media/template.html` con Handlebars segun el `SurfaceRenderContext` recibido.
+- `src/webview/WebviewSurfaceRegistry.ts`: operaciones dispose-safe sobre las superficies y derivacion del modo del sidebar.
+- `src/webview/DashboardPanelController.ts`: creacion, revelado y cierre del panel del dashboard.
+- `media/webview.js`: logica cliente de UI y postMessage, compartida por ambas superficies.
 - `src/webview/MessageHandlers.ts`: handlers por comando de UI.
 
 ## 4. Vista de Componentes
@@ -79,39 +88,47 @@ flowchart TB
 			F[MessageHandlers]
 			G[MetricFactory + MetricRegistry]
 			H[Metric Extractors\ncommon + python + others]
-			I[MetricsJSONLManager]
 			J[HighlightManager]
 			K[LanguageDetector]
 			L[SingleResponsibilityMetric\nOpenAI optional]
+			Q[WebviewSurfaceRegistry]
+			R[DashboardPanelController]
+			S[WorkspaceAnalysisManager]
+			T[WorkspaceGraphStorage]
 		end
 
-		subgraph WebviewUI[Webview]
+		subgraph WebviewUI[Webview surfaces]
 			M[template.html]
 			N[webview.js]
 			O[styles.css]
 		end
 
-		P[(metrics-data/metrics.jsonl)]
+		P[(metrics-data/ runs + grafo)]
 
 		A --> B
 		B --> C
 		B --> D
 		B --> E
+		B --> Q
+		B --> R
+		B --> S
+		R --> Q
 		E --> F
 		D --> G
+		D --> Q
 		G --> H
 		D --> J
-		B --> I
-		I --> K
+		D --> K
 		H --> L
+		S --> T
 
 		D --> M
 		M --> N
 		M --> O
 		N -->|postMessage| E
-		B -->|postMessage| N
+		Q -->|postMessage| N
 
-		I --> P
+		T --> P
 ```
 
 ## 5. Flujos de Ejecucion
@@ -138,25 +155,23 @@ sequenceDiagram
 		Provider->>WV: setLanguageInfo
 ```
 
-### 5.2 Flujo de navegacion y etiquetado
+### 5.2 Flujo de navegacion entre archivos
 
 ```mermaid
 sequenceDiagram
 		participant WV as Webview UI
 		participant Provider as LineCountViewProvider
 		participant Nav as NavigationManager
-		participant Jsonl as MetricsJSONLManager
 		participant VSC as VS Code Editor
 
 		WV->>Provider: navigate(next|prev)
-		Provider->>Nav: setNeedsRefactoring(flag)
+		Provider->>Provider: clearHighlights()
 		Provider->>Nav: navigateFile(direction)
-		Nav->>Jsonl: saveMetricsToJSONL(currentDoc, needsRefactoring)
-		Jsonl->>Jsonl: append JSON line
 		Nav->>VSC: showTextDocument(next|prev)
-		Provider->>WV: resetRefactoringCheckbox
 		Provider->>Provider: update()
 ```
+
+La navegacion no tiene efectos en disco: solo cambia el documento activo y refresca el sidebar.
 
 ### 5.3 Flujo de metrica SRP con OpenAI (opcional)
 
@@ -182,26 +197,24 @@ sequenceDiagram
 
 ## 6. Modelo de Datos de Persistencia
 
-### 6.1 Estructura de registro JSONL
+Las metricas por archivo del sidebar son efimeras: se calculan en cada render y no se persisten. El unico dato que llega a disco proviene del analisis de workspace.
 
-Cada linea en `metrics-data/metrics.jsonl` guarda un documento procesado:
+### 6.1 Artefactos en `metrics-data/`
 
-```json
-{
-	"uuid": "<uuid>",
-	"timestamp": "2026-08-04T12:34:56.000Z",
-	"labelingDateTime": "8/4/2026, 7:34:56 AM",
-	"filename": "example.py",
-	"filePath": "/workspace/example.py",
-	"language": "Python",
-	"needsRefactoring": true,
-	"metrics": {
-		"lineCount": 120,
-		"loopCount": 4,
-		"codeDuplicationV2": 12.5
-	}
-}
-```
+| Archivo | Contenido | Escritor |
+|---|---|---|
+| `workspace-runs.jsonl` | Un `WorkspaceFileResult` por linea | `WorkspaceGraphStorage` |
+| `workspace-graph.json` | `WorkspaceGraphSnapshot` del ultimo run | `WorkspaceGraphStorage` |
+| `workspace-graph-index.json` | Metadata de runs y puntero al ultimo `runId` | `WorkspaceGraphStorage` |
+| `workspace-run-detail-<runId>.json` | Reporte de detalle por run | `WorkspaceGraphStorage` |
+
+Contratos detallados en `documents/specs/spec001-metrics-collection-py.md` §9.
+
+### 6.2 Estado de vista
+
+`GraphViewStateStorage` guarda filtros, seleccion y zoom/pan del grafo en `workspaceState`, fuera del workspace del usuario.
+
+Nota: `metrics-data/metrics.csv` puede existir en workspaces antiguos como remanente del flujo de etiquetado retirado. Ningun componente lo lee ni lo escribe.
 
 ## 7. Catalogo de Lenguajes y Metricas
 
@@ -225,6 +238,7 @@ Nota operativa: la navegacion de archivos actual en `NavigationManager` consider
 - Registro centralizado de metricas por lenguaje (facil de extender).
 - Separacion clara entre orquestacion (`LineCountViewProvider`) y UI Webview.
 - Sistema de handlers de mensajes desacoplado (`MessageHandlerRegistry`).
+- Superficies con responsabilidades disjuntas y operaciones dispose-safe centralizadas (`WebviewSurfaceRegistry`).
 
 ### 8.2 Deuda tecnica y riesgos
 
@@ -242,11 +256,12 @@ Nota operativa: la navegacion de archivos actual en `NavigationManager` consider
 
 4. Riesgo medio: deriva documental
 - README indica que no existen settings, pero hay configuracion `lineCounter.openai.*`.
+- El nombre publicado sigue siendo "Chontaduro Labeler" pese a que el flujo de etiquetado ya no existe.
 - Impacto: onboarding/confianza afectados.
 
-5. Riesgo bajo: legado CSV no integrado
-- Existe `MetricsCSVManager`, pero el flujo activo usa JSONL y el boton UI mantiene etiqueta CSV por compatibilidad.
-- Impacto: confusion semantica y mantenimiento innecesario.
+5. Riesgo bajo: handler sin superficie
+- `OpenRunDetailReportHandler` sigue registrado, pero ningun control de la UI emite `openRunDetailReport`.
+- Impacto: funcionalidad inalcanzable y mantenimiento innecesario.
 
 ## 9. Recomendaciones de Evolucion
 
@@ -262,8 +277,8 @@ Nota operativa: la navegacion de archivos actual en `NavigationManager` consider
 - Extender `NavigationManager.loadProjectFiles()` a los lenguajes soportados por `MetricFactory` o restringir oficialmente alcance.
 
 4. Limpiar deuda de legado
-- Renombrar acciones/labels CSV a JSONL o reinstaurar flujo CSV real.
-- Eliminar codigo no usado si aplica.
+- Exponer `openRunDetailReport` en el dashboard o eliminar su handler.
+- Evaluar el renombre del paquete ahora que el etiquetado no forma parte del producto.
 
 5. Fortalecer pruebas no funcionales
 - Tests de rendimiento basico sobre archivos medianos/grandes.
@@ -317,6 +332,6 @@ classDiagram
 
 ## 11. Conclusiones
 
-La arquitectura actual es modular y extensible para un analizador de metricas por archivo dentro de VS Code. El diseno de contratos de metrica y el registro por lenguaje facilitan crecimiento incremental.
+La arquitectura actual es modular y extensible para un analizador de metricas por archivo y de relaciones a nivel de workspace dentro de VS Code. El diseno de contratos de metrica y el registro por lenguaje facilitan crecimiento incremental, y el split de superficies deja claro que responsabilidad vive en cada UI.
 
-Los principales puntos a resolver para madurez productiva son: seguridad de Webview, eficiencia de renderizado de metricas y coherencia entre cobertura declarada y flujo real de navegacion/persistencia.
+Los principales puntos a resolver para madurez productiva son: seguridad de Webview, eficiencia de renderizado de metricas y coherencia entre la cobertura de lenguajes declarada y la que el recorrido de archivos realmente alcanza.

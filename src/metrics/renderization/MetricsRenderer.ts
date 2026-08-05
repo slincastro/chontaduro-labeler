@@ -2,10 +2,7 @@ import * as vscode from 'vscode';
 import { Metric, MetricResult } from '../Metric';
 import { HighlightManager } from '../../highlight/HighlightManager';
 import { Webview } from '../../webview/view';
-
-interface WebviewHost {
-    webview: vscode.Webview;
-}
+import { SurfaceRenderContext, WebviewSurfaceRegistry } from '../../webview/WebviewSurfaceRegistry';
 
 export class MetricsRenderer {
     private highlightManager: HighlightManager;
@@ -13,24 +10,43 @@ export class MetricsRenderer {
 
     constructor(
         private readonly extensionUri: vscode.Uri,
-        output: vscode.OutputChannel
+        output: vscode.OutputChannel,
+        private readonly registry: WebviewSurfaceRegistry
     ) {
         this.highlightManager = new HighlightManager(this.extensionUri);
         this.output = output;
     }
 
+    /**
+     * Renders the dashboard shell: graph canvas, details panel and metric plots.
+     * Per SPEC-003 FR-2 the dashboard carries no per-file metrics, so it needs no document.
+     */
+    public renderDashboardShell(): void {
+        const webview = this.registry.get('dashboard');
+        if (!webview) {
+            return;
+        }
+
+        const html = this.getHtmlContent('', 'Chontaduro Dashboard', webview, { surface: 'dashboard' });
+        this.registry.setHtml('dashboard', html);
+    }
+
     public renderMetrics(
         document: vscode.TextDocument,
         metrics: Metric[],
-        host: WebviewHost,
         fileName: string,
-        processedFilesCount: number,
         isLoading: boolean,
-        showGraph: boolean,
-        showWorkspaceSummary: boolean
+        context: SurfaceRenderContext
     ): void {
+        // Resolved here rather than by the caller: between scheduling a render and running it
+        // the surface may have been disposed.
+        const webview = this.registry.get(context.surface);
+        if (!webview) {
+            return;
+        }
+
         const metricResults: MetricResult[] = [];
-        
+
         for (const metric of metrics) {
             const result = metric.extract(document);
             metricResults.push(result);
@@ -139,7 +155,7 @@ export class MetricsRenderer {
                     content += `
                     <div class="ai-metric-loading">
                         <div class="spinner">
-                        <img src="${host.webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'spinner.svg'))}" alt="Loading..." width="24" height="24" />
+                        <img src="${webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, 'media', 'spinner.svg'))}" alt="Loading..." width="24" height="24" />
                         </div>
                         <span>${result.label}</span>
                     </div>
@@ -213,19 +229,18 @@ export class MetricsRenderer {
         content += '</tbody></table>';
         content += '</div>';
 
-        host.webview.html = this.getHtmlContent(content, fileName, processedFilesCount, host.webview, showGraph, showWorkspaceSummary);
+        const html = this.getHtmlContent(content, fileName, webview, context);
+        this.registry.setHtml(context.surface, html);
     }
 
     private getHtmlContent(
         content: string,
         title: string,
-        processedFilesCount: number = 0,
         webview: vscode.Webview,
-        showGraph: boolean = true,
-        showWorkspaceSummary: boolean = true
+        context: SurfaceRenderContext
     ): string {
         const webviewHelper = new Webview();
-        return webviewHelper.getHtml(title, processedFilesCount, content, this.extensionUri, webview, showGraph, showWorkspaceSummary);
+        return webviewHelper.getHtml(title, content, this.extensionUri, webview, context);
     }
 
     public highlightDuplicatedCode(document: vscode.TextDocument, duplicatedBlocks: { startLine: number, endLine: number, blockId?: string }[]): void {

@@ -96,7 +96,7 @@ Definir un modelo de dos superficies con responsabilidades disjuntas, un sidebar
 | Abrir el Dashboard | Si | n/a |
 | Workspace Summary (conteo por tipo) | Si | No |
 | Metricas del archivo activo + highlights | Si (modo `file`) | No |
-| Navegacion prev/next + checkbox de refactor | Si (modo `file`) | No |
+| Navegacion prev/next | Si (modo `file`) | No |
 | Graph Filters + busqueda + scope | Si (modo `filters`) | No |
 | Graph view (canvas, zoom/pan, seleccion) | No | Si |
 | Metric plots (distribuciones, outliers) | No | Si |
@@ -158,7 +158,7 @@ El template debe pasar de dos booleanos independientes a un contrato explicito d
 
 Comportamiento requerido:
 
-- Modo `file`: se muestran metricas del archivo activo, badge de lenguaje, navegacion prev/next, checkbox de refactor y Workspace Summary. Los Graph Filters estan ocultos.
+- Modo `file`: se muestran metricas del archivo activo, navegacion prev/next y Workspace Summary. Los Graph Filters estan ocultos.
 - Modo `filters`: se muestran los Graph Filters (relation type, metric name, min value, search, scope, reset). Las metricas del archivo activo estan ocultas.
 - La transicion no debe requerir recarga completa del HTML del sidebar si el estado del cliente ya esta cargado; debe bastar el mensaje de visibilidad.
 

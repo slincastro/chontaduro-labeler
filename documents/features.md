@@ -2,15 +2,28 @@
 
 ## 1. Product Surface
 
-The plugin adds a dedicated sidebar container in VS Code named Chontaduro with a webview called Metricas Por Archivo.
+The plugin exposes two surfaces with disjoint responsibilities:
+
+- Sidebar (`Metricas Por Archivo`): the entry point. Launches workspace analysis, opens settings, opens the dashboard, and shows either the active file metrics or the graph filters.
+- Chontaduro Dashboard (editor panel): the analysis surface. Graph view, metric plots and node/edge details.
+
+The sidebar has two modes, derived from dashboard visibility:
+
+- `file`: active file metrics (dashboard closed)
+- `filters`: graph filters that drive the dashboard render (dashboard open)
 
 Main user entry points:
 
 - Activity bar icon: opens the Chontaduro panel.
+- Sidebar actions:
+	- Analyze Workspace / Cancel
+	- Open Dashboard
 - View title actions:
 	- Previous file
 	- Next file
 	- Open settings
+	- Analyze Workspace
+	- Open Dashboard
 - Status bar icon/state:
 	- Idle state icon
 	- Loading spinner while AI analysis is running
@@ -28,21 +41,22 @@ Main user entry points:
 	- AI-managed metrics section
 	- Zero-value metrics section
 
-### 2.2 File navigation workflow for labeling
+### 2.2 File navigation
 
 - Supports sequential navigation through project files using next/previous.
-- Includes a refactoring checkbox (Debe refactorizarse) for the current file.
-- On navigation, persists the current file labeling + metrics to JSONL.
-- Resets checkbox after moving to the next file.
+- Navigation has no side effects on disk: it only changes the active document and refreshes the sidebar.
 
-### 2.3 Metrics persistence and export-like behavior
+### 2.3 Persistence
 
-- Uses JSONL as the active persistence format:
-	- File: metrics-data/metrics.jsonl
-	- One JSON record per processed file
-	- Includes metadata (uuid, timestamp, filename, full path, language, refactoring flag)
-	- Includes all computed metric values for that file
-- UI button labeled Abrir CSV currently opens the JSONL file (backward compatibility behavior).
+- Per-file metrics are ephemeral: computed on each render, never written to disk.
+- The only persisted artifacts come from workspace analysis, under `metrics-data/`:
+	- `workspace-runs.jsonl`
+	- `workspace-graph.json`
+	- `workspace-graph-index.json`
+	- `workspace-run-detail-<runId>.json`
+- Graph view preferences (filters, selection, zoom/pan) live in VS Code `workspaceState`, not in the user workspace.
+
+Removed feature: the plugin originally supported manual labeling (a "Debe refactorizarse" checkbox persisted to `metrics-data/metrics.jsonl`). That flow and its storage were removed; the package name keeps the word "labeler" for publishing compatibility.
 
 ### 2.4 Interactive code highlighting from metric actions
 
@@ -154,10 +168,17 @@ The UI settings dropdown also includes gpt-4o.
 Main outbound UI commands (webview to extension):
 
 - navigate
-- toggleRefactoring
-- openCsvFile
+- webviewReady
 - getSettings
 - saveSettings
+- analyzeWorkspace
+- cancelWorkspaceAnalysis
+- openDashboard
+- loadWorkspaceGraph
+- openGraphNodeFile
+- saveGraphViewState
+- loadGraphViewState
+- openRunDetailReport
 - highlightDuplicatedCode
 - highlightLoops
 - highlightMethods
@@ -165,28 +186,34 @@ Main outbound UI commands (webview to extension):
 - highlightIfs
 - highlightConstructors
 - highlightLambdas
-- webviewReady
 
 Main inbound extension messages (extension to webview):
 
 - setLanguageInfo
 - setSettings
 - openSettings
-- resetRefactoringCheckbox
+- dashboardVisibilityChanged
+- workspaceFileSummary
+- workspaceAnalysisStarted / Progress / Completed / Canceled / Failed
+- workspaceGraphLoaded / workspaceGraphLoadFailed
+- graphViewStateLoaded / graphViewStateSynced
+- graphNodeOpenResult
 
 ## 7. Feature Gaps and Observations
 
-- CSV terminology remains in UI/actions, but active storage is JSONL.
 - README settings section is outdated versus implemented OpenAI settings.
-- Navigation language coverage is narrower than registered metric support.
+- Navigation language coverage (.cs and .py) is narrower than registered metric support.
+- Workspace analysis covers Python only, while metrics cover five languages.
+- `openRunDetailReport` has a registered handler but no UI control that emits it.
+- The published name still says "Labeler" although the labeling flow was removed.
 
 ## 8. Practical User Journey (Current)
 
-1. Open Chontaduro sidebar.
-2. Inspect live metrics for the current file.
-3. Use collapsibles and highlight actions to inspect hotspots.
-4. Mark whether the file needs refactoring.
-5. Navigate to next/previous file.
-6. Persist labeled metrics automatically into metrics-data/metrics.jsonl.
+1. Open the Chontaduro sidebar.
+2. Inspect live metrics for the current file; use collapsibles and highlight actions to find hotspots.
+3. Navigate to next/previous file to review another one.
+4. Run Analyze Workspace to build the Python relations graph.
+5. Open the Chontaduro Dashboard; the sidebar becomes the filter panel.
+6. Filter from the sidebar, explore the graph and metric plots, open files from nodes.
 7. Optionally configure OpenAI and use SRP AI analysis.
 
