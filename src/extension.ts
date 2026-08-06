@@ -763,13 +763,15 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
    */
   public logGraphGroupingSummary(summary: {
     level?: number;
+    rootDepth?: number;
     files?: number;
     groups?: number;
     internalEdges?: number;
     droppedEdges?: number;
   }): void {
     output.appendLine(
-      `graphGrouped level=${summary?.level ?? 0} files=${summary?.files ?? 0} ` +
+      `graphGrouped level=${summary?.level ?? 0} rootDepth=${summary?.rootDepth ?? 0} ` +
+      `files=${summary?.files ?? 0} ` +
       `groups=${summary?.groups ?? 0} internalEdges=${summary?.internalEdges ?? 0} ` +
       `droppedEdges=${summary?.droppedEdges ?? 0}`
     );

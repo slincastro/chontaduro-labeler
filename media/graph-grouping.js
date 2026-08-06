@@ -54,6 +54,58 @@
   }
 
   /**
+   * Segmentos iniciales que todos los archivos comparten y que por lo tanto no separan nada.
+   *
+   * Un repo cuyo codigo vive entero bajo `backend/app/` haria que el nivel 1 fuera `backend` —un
+   * unico grupo con todo adentro— y el 2 `backend/app`, otra vez uno solo. Los primeros niveles se
+   * gastarian en carpetas que no son una decision de diseno del proyecto sino el lugar donde
+   * quedo montado. Recortando ese prefijo, el nivel 1 cae directo sobre los modulos:
+   * `backend/app/api`, `backend/app/routers`, `backend/app/services` (SPEC-008 §6.1.1).
+   *
+   * La definicion es la conservadora: se descuenta un nivel solo mientras **produzca un unico
+   * grupo**. Por construccion entonces el nivel 1 siempre separa, y ningun archivo puede quedar
+   * mas arriba del recorte. Un archivo suelto en la raiz del workspace lo desactiva por completo,
+   * que es correcto: ahi la raiz si distingue.
+   */
+  function commonRootDepth(nodes) {
+    const segmentsByNode = [];
+    let deepest = 0;
+
+    for (const node of nodes || []) {
+      if (isOutsideWorkspace(node?.id)) {
+        continue;
+      }
+
+      const segments = directorySegments(node);
+      segmentsByNode.push(segments);
+      deepest = Math.max(deepest, segments.length);
+    }
+
+    if (segmentsByNode.length === 0) {
+      return 0;
+    }
+
+    let depth = 0;
+    while (depth < deepest) {
+      const candidate = segmentsByNode[0].slice(0, depth + 1).join('/');
+      const shared = segmentsByNode.every(
+        (segments) => segments.slice(0, depth + 1).join('/') === candidate);
+
+      if (!shared) {
+        break;
+      }
+      depth += 1;
+    }
+
+    return depth;
+  }
+
+  function normalizeRootDepth(value) {
+    const numeric = Math.trunc(Number(value));
+    return Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+  }
+
+  /**
    * Nivel valido. Fuera de rango o no numerico cae a 0, o sea sin agrupar: el nivel es una
    * decision del usuario y nunca debe activarse por un estado corrupto.
    */
@@ -75,8 +127,12 @@
   /**
    * Nivel mas profundo que produce grupos distintos en este conjunto. Por encima de el, subir el
    * slider no cambia nada.
+   *
+   * Los niveles se cuentan despues del recorte de raiz comun, asi que un workspace de una sola
+   * carpeta devuelve 0 y el control se oculta: no hay nada por lo que agrupar.
    */
-  function maxUsefulGroupingLevel(nodes) {
+  function maxUsefulGroupingLevel(nodes, rootDepth) {
+    const trimmed = normalizeRootDepth(rootDepth);
     let deepest = 0;
 
     for (const node of nodes || []) {
@@ -86,20 +142,24 @@
       deepest = Math.max(deepest, directorySegments(node).length);
     }
 
-    return Math.min(deepest, MAX_GROUPING_LEVEL);
+    return Math.max(0, Math.min(deepest - trimmed, MAX_GROUPING_LEVEL));
   }
 
   /**
    * Grupo al que pertenece un nodo.
    *
-   * El nivel se cuenta **desde la raiz**: nivel 2 de `app/services/orders/handler.py` es
-   * `app/services`. Contarlo desde el archivo agruparia archivos de distinta profundidad en
-   * niveles conceptuales distintos (SPEC-008 §6.1).
+   * El nivel se cuenta **desde la raiz comun**, no desde el archivo: nivel 2 de
+   * `app/services/orders/handler.py` es `app/services`. Contarlo desde el archivo agruparia
+   * archivos de distinta profundidad en niveles conceptuales distintos (SPEC-008 §6.1).
+   *
+   * `rootDepth` es el prefijo compartido por todo el proyecto, que no se cuenta como nivel porque
+   * no separa nada (§6.1.1). El id del grupo si lo conserva: es una ruta real y los patrones de
+   * rol de SPEC-006 se evaluan sobre ella.
    *
    * Un nivel mayor a la profundidad del archivo se comporta como su directorio completo, asi que
    * pasarse de nivel nunca rompe: simplemente deja de cambiar nada.
    */
-  function groupKeyFor(node, level) {
+  function groupKeyFor(node, level, rootDepth) {
     if (level <= NO_GROUPING) {
       return node?.id;
     }
@@ -113,7 +173,7 @@
       return ROOT_GROUP_ID;
     }
 
-    return directories.slice(0, level).join('/');
+    return directories.slice(0, normalizeRootDepth(rootDepth) + level).join('/');
   }
 
   function groupLabelFor(groupId) {
@@ -124,8 +184,21 @@
       return EXTERNAL_GROUP_LABEL;
     }
 
-    const segments = groupId.split('/');
+    const segments = String(groupId).split('/');
     return segments[segments.length - 1] || groupId;
+  }
+
+  /**
+   * Ruta del grupo relativa a la raiz comun. Es el rotulo de desempate: sirve para distinguir dos
+   * carpetas homonimas sin arrastrar el prefijo que comparte todo el proyecto.
+   */
+  function groupPathFrom(groupId, rootDepth) {
+    if (groupId === ROOT_GROUP_ID || groupId === EXTERNAL_GROUP_ID) {
+      return groupLabelFor(groupId);
+    }
+
+    const relative = String(groupId).split('/').slice(normalizeRootDepth(rootDepth)).join('/');
+    return relative || String(groupId);
   }
 
   /**
@@ -193,11 +266,11 @@
    * Colapsa los nodos por nivel. El rotulo es el ultimo segmento, salvo que dos grupos visibles
    * lo compartan: ahi los dos pasan a mostrar la ruta completa para no ser ambiguos.
    */
-  function aggregateNodes(nodes, level, aggregations) {
+  function aggregateNodes(nodes, level, aggregations, rootDepth) {
     const membersByGroup = new Map();
 
     for (const node of nodes || []) {
-      const groupId = groupKeyFor(node, level);
+      const groupId = groupKeyFor(node, level, rootDepth);
       let members = membersByGroup.get(groupId);
       if (!members) {
         members = [];
@@ -217,7 +290,7 @@
       members.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 
       const shortLabel = groupLabelFor(groupId);
-      const label = labelCounts.get(shortLabel) > 1 ? groupId : shortLabel;
+      const label = labelCounts.get(shortLabel) > 1 ? groupPathFrom(groupId, rootDepth) : shortLabel;
       const { metrics, metricsPerFile } = aggregateMetrics(members, aggregations);
 
       groups.push({
@@ -293,7 +366,7 @@
   /* Cache de una entrada, como el resto de los modulos. */
   let groupingCache = null;
 
-  function groupingSignature(graph, level, aggregations) {
+  function groupingSignature(graph, level, aggregations, rootDepth) {
     const nodeIds = (graph?.nodes || []).map((node) => node.id).sort().join('|');
     const edgeIds = (graph?.edges || [])
       .map((edge) => `${edge.source}>${edge.target}:${edge.relationType}`)
@@ -301,21 +374,23 @@
       .join('|');
     const aggregationIds = Object.keys(aggregations || {}).sort().join(',');
 
-    return `${level}#${aggregationIds}#${nodeIds}#${edgeIds}`;
+    return `${level}@${rootDepth}#${aggregationIds}#${nodeIds}#${edgeIds}`;
   }
 
   /**
    * Grafo agrupado. En nivel 0 devuelve el grafo tal cual, sin copiarlo ni tocarlo: el
    * comportamiento sin agrupar tiene que ser identico al de siempre.
    */
-  function groupGraph(graph, level, aggregations) {
+  function groupGraph(graph, level, aggregations, rootDepth) {
     const normalizedLevel = normalizeGroupingLevel(level);
+    const normalizedRootDepth = normalizeRootDepth(rootDepth);
 
     if (normalizedLevel === NO_GROUPING) {
       return {
         nodes: graph?.nodes || [],
         edges: graph?.edges || [],
         level: NO_GROUPING,
+        rootDepth: normalizedRootDepth,
         grouped: false,
         groupOfNode: new Map(),
         internalEdges: 0,
@@ -323,13 +398,13 @@
       };
     }
 
-    const signature = groupingSignature(graph, normalizedLevel, aggregations);
+    const signature = groupingSignature(graph, normalizedLevel, aggregations, normalizedRootDepth);
     if (groupingCache && groupingCache.signature === signature) {
       return groupingCache.result;
     }
 
     const sourceNodes = graph?.nodes || [];
-    const groups = aggregateNodes(sourceNodes, normalizedLevel, aggregations);
+    const groups = aggregateNodes(sourceNodes, normalizedLevel, aggregations, normalizedRootDepth);
 
     const groupOfNode = new Map();
     for (const group of groups) {
@@ -363,6 +438,7 @@
       nodes: groups,
       edges,
       level: normalizedLevel,
+      rootDepth: normalizedRootDepth,
       grouped: true,
       groupOfNode,
       internalEdges,
@@ -418,9 +494,12 @@
     groupGraph,
     groupKeyFor,
     groupLabelFor,
+    groupPathFrom,
     aggregateNodes,
     aggregateEdges,
+    commonRootDepth,
     normalizeGroupingLevel,
+    normalizeRootDepth,
     maxUsefulGroupingLevel,
     remapSelection,
     anchorFileFor,

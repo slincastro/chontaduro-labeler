@@ -4,13 +4,16 @@ import { MetricFactory } from '../../metrics/MetricFactory';
 // Plain JS module shared with the webview; required rather than imported because it is not
 // part of the TypeScript program.
 const grouping = require('../../../media/graph-grouping') as {
-  groupGraph(graph: Graph, level: unknown, aggregations: Aggregations): GroupedGraph;
-  groupKeyFor(node: FileNode, level: number): string;
+  groupGraph(graph: Graph, level: unknown, aggregations: Aggregations, rootDepth?: number): GroupedGraph;
+  groupKeyFor(node: FileNode, level: number, rootDepth?: number): string;
   groupLabelFor(groupId: string): string;
-  aggregateNodes(nodes: FileNode[], level: number, aggregations: Aggregations): GroupNode[];
+  groupPathFrom(groupId: string, rootDepth: number): string;
+  aggregateNodes(nodes: FileNode[], level: number, aggregations: Aggregations, rootDepth?: number): GroupNode[];
   aggregateEdges(edges: Edge[], groupOf: (id: string) => string | undefined): AggregatedEdges;
+  commonRootDepth(nodes: FileNode[]): number;
   normalizeGroupingLevel(value: unknown): number;
-  maxUsefulGroupingLevel(nodes: FileNode[]): number;
+  normalizeRootDepth(value: unknown): number;
+  maxUsefulGroupingLevel(nodes: FileNode[], rootDepth?: number): number;
   clearGroupingCache(): void;
   NO_GROUPING: number;
   MAX_GROUPING_LEVEL: number;
@@ -33,12 +36,13 @@ interface AggregatedEdges {
   droppedEdges: number;
 }
 interface GroupedGraph {
-  nodes: GroupNode[]; edges: AggregatedEdges['edges']; level: number; grouped: boolean;
+  nodes: GroupNode[]; edges: AggregatedEdges['edges']; level: number; rootDepth: number;
+  grouped: boolean;
   groupOfNode: Map<string, string>; internalEdges: number; droppedEdges: number;
 }
 
 const {
-  groupGraph, groupKeyFor, aggregateNodes, aggregateEdges,
+  groupGraph, groupKeyFor, aggregateNodes, aggregateEdges, commonRootDepth,
   normalizeGroupingLevel, maxUsefulGroupingLevel, clearGroupingCache,
   ROOT_GROUP_ID, EXTERNAL_GROUP_ID
 } = grouping;
@@ -87,6 +91,115 @@ suite('Grouping level normalization Test Suite', () => {
 
   test('Should ignore nodes outside the workspace when measuring depth', () => {
     assert.strictEqual(maxUsefulGroupingLevel([file('a.py'), { id: 'external:requests' }]), 0);
+  });
+});
+
+suite('Common root trimming Test Suite', () => {
+  test('Should skip the folders the whole project shares', () => {
+    // The reported problem: a repo living entirely under backend/ spent level 1 on a single
+    // group holding everything (SPEC-008 §6.1.1).
+    const nodes = [
+      file('backend/app/api/users.py'),
+      file('backend/app/routers/orders.py'),
+      file('backend/app/services/billing.py')
+    ];
+
+    assert.strictEqual(commonRootDepth(nodes), 2);
+    assert.strictEqual(groupKeyFor(nodes[0], 1, 2), 'backend/app/api');
+    assert.strictEqual(groupKeyFor(nodes[1], 1, 2), 'backend/app/routers');
+  });
+
+  test('Should make level one separate something, always', () => {
+    // This is the property the conservative definition buys: the trim stops at the first level
+    // that splits, so level 1 can never be the single-group case that started this.
+    const projects = [
+      [file('backend/app/api/a.py'), file('backend/app/api/b.py'), file('backend/tests/c.py')],
+      [file('src/a.py'), file('src/nested/b.py')],
+      [file('a/b/c/d/e.py'), file('a/b/c/x/y.py')]
+    ];
+
+    for (const nodes of projects) {
+      const depth = commonRootDepth(nodes);
+      const keys = new Set(nodes.map((node) => groupKeyFor(node, 1, depth)));
+      assert.ok(keys.size > 1, `level 1 collapsed into one group for ${nodes[0].id}`);
+    }
+  });
+
+  test('Should stop trimming where files sit, not where directories branch', () => {
+    // backend/manage.py cannot be pushed into a subgroup, so backend is a real boundary and the
+    // trim has to stop there even though app/ is the only subdirectory.
+    const nodes = [file('backend/manage.py'), file('backend/app/api/a.py'), file('backend/app/db/b.py')];
+
+    assert.strictEqual(commonRootDepth(nodes), 1);
+    assert.strictEqual(groupKeyFor(nodes[0], 1, 1), 'backend');
+    assert.strictEqual(groupKeyFor(nodes[1], 1, 1), 'backend/app');
+  });
+
+  test('Should not trim when a file lives at the workspace root', () => {
+    // There the root does distinguish: setup.py is genuinely not part of backend/.
+    assert.strictEqual(commonRootDepth([file('setup.py'), file('backend/app/a.py')]), 0);
+  });
+
+  test('Should ignore nodes outside the workspace, which have no path', () => {
+    const nodes = [file('backend/app/a.py'), file('backend/app/b.py'), { id: 'external:requests' }];
+
+    assert.strictEqual(commonRootDepth(nodes), 2);
+  });
+
+  test('Should report no useful level when every file shares one folder', () => {
+    // Everything trimmed means there is nothing left to group by, and the control hides.
+    const nodes = [file('app/a.py'), file('app/b.py')];
+
+    assert.strictEqual(commonRootDepth(nodes), 1);
+    assert.strictEqual(maxUsefulGroupingLevel(nodes, 1), 0);
+  });
+
+  test('Should count the useful levels after the trim', () => {
+    const nodes = [file('backend/app/api/users.py'), file('backend/app/services/deep/nested/x.py')];
+
+    assert.strictEqual(commonRootDepth(nodes), 2);
+    assert.strictEqual(maxUsefulGroupingLevel(nodes, 2), 3);
+  });
+
+  test('Should survive an empty or path-less node set', () => {
+    assert.strictEqual(commonRootDepth([]), 0);
+    assert.strictEqual(commonRootDepth([{ id: 'external:a' }]), 0);
+    assert.strictEqual(maxUsefulGroupingLevel([], 4), 0);
+  });
+
+  test('Should keep the full path as the group id', () => {
+    // The id stays a real path: SPEC-006 classifies roles from its segments, and the details
+    // panel shows it. Only the level arithmetic ignores the shared prefix.
+    const grouped = groupGraph(
+      { nodes: [file('backend/app/api/a.py'), file('backend/app/db/b.py')], edges: [] },
+      1,
+      AGG,
+      2
+    );
+
+    assert.deepStrictEqual(grouped.nodes.map((group) => group.id), ['backend/app/api', 'backend/app/db']);
+    assert.deepStrictEqual(grouped.nodes.map((group) => group.label), ['api', 'db']);
+    assert.strictEqual(grouped.rootDepth, 2);
+  });
+
+  test('Should disambiguate twin folders without the shared prefix', () => {
+    const nodes = [
+      file('backend/app/api/v1/models/a.py'),
+      file('backend/app/workers/models/b.py')
+    ];
+    const groups = aggregateNodes(nodes, 3, AGG, 2);
+
+    // Both end in `models`, so the short label is ambiguous and the path takes over — but
+    // relative to the project root, not from the filesystem.
+    assert.deepStrictEqual(groups.map((group) => group.label).sort(), ['api/v1/models', 'workers/models']);
+  });
+
+  test('Should treat an invalid trim as no trim', () => {
+    const node = file('backend/app/api/a.py');
+
+    for (const value of [undefined, null, -3, NaN, 'abc', {}]) {
+      assert.strictEqual(groupKeyFor(node, 1, value as number), 'backend', `failed for ${String(value)}`);
+    }
   });
 });
 

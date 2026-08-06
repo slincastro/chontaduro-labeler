@@ -45,6 +45,7 @@
   let graphPointerPanned = false;
   let lastSemanticLayout = null;
   let lastGroupedGraph = null;
+  let commonRootDepthCache = null;
   let lastLoggedLayoutSummary = '';
   let lastLoggedGroupingSummary = '';
   let lastLoggedEncodingSummary = '';
@@ -147,8 +148,26 @@
    * agrupamiento" (SPEC-008 FR-1): posicion 0 son archivos, y de ahi en adelante se va perdiendo
    * un segmento por paso hasta llegar al mas grueso.
    */
+  /**
+   * Prefijo de directorios que comparte todo el proyecto y que el nivel no cuenta (SPEC-008
+   * §6.1.1).
+   *
+   * Se calcula sobre el snapshot **completo** y no sobre el conjunto filtrado a proposito: la
+   * raiz del proyecto es una propiedad del proyecto. Derivarla de lo filtrado haria que ocultar
+   * los tests corriera la raiz y cambiara en silencio el significado de cada nivel.
+   */
+  function commonRootDepth() {
+    if (!graphSnapshot) {
+      return 0;
+    }
+    if (commonRootDepthCache === null) {
+      commonRootDepthCache = graphGrouping.commonRootDepth(graphSnapshot.nodes);
+    }
+    return commonRootDepthCache;
+  }
+
   function groupingSliderMax() {
-    return graphGrouping.maxUsefulGroupingLevel(getFilteredFileGraph().nodes);
+    return graphGrouping.maxUsefulGroupingLevel(getFilteredFileGraph().nodes, commonRootDepth());
   }
 
   function levelFromSliderPosition(position, maxUseful) {
@@ -242,7 +261,7 @@
 
   /** Resumen del agrupamiento, trazado solo cuando cambia (SPEC-008 NFR-4). */
   function reportGroupingSummary(grouped, fileCount) {
-    const signature = `${grouped.level}|${fileCount}|${grouped.nodes.length}|${grouped.internalEdges}`;
+    const signature = `${grouped.level}|${grouped.rootDepth}|${fileCount}|${grouped.nodes.length}|${grouped.internalEdges}`;
     if (signature === lastLoggedGroupingSummary) {
       return;
     }
@@ -250,6 +269,7 @@
     lastLoggedGroupingSummary = signature;
     send('graphGroupingSummary', {
       level: grouped.level,
+      rootDepth: grouped.rootDepth,
       files: fileCount,
       groups: grouped.nodes.length,
       internalEdges: grouped.internalEdges,
@@ -1244,7 +1264,8 @@
     const grouped = graphGrouping.groupGraph(
       getFilteredFileGraph(),
       graphState.groupingLevel,
-      metricAggregation
+      metricAggregation,
+      commonRootDepth()
     );
 
     lastGroupedGraph = grouped;
@@ -2048,6 +2069,7 @@
         graphSnapshot = msg.snapshot;
         metricPolarity = msg.metricPolarity || {};
         metricAggregation = msg.metricAggregation || {};
+        commonRootDepthCache = null;
         graphGrouping.clearGroupingCache();
         baselineCache = null;
         lastLoggedEncodingSummary = '';
@@ -2061,6 +2083,7 @@
         break;
       case 'workspaceGraphLoadFailed':
         graphSnapshot = null;
+        commonRootDepthCache = null;
         updateGraphStatus(msg.error || 'Failed to load graph snapshot.');
         updateGraphEmptyState(msg.error);
         updateFiltersHint();

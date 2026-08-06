@@ -68,10 +68,31 @@ Se adopta la primera. La segunda produce agrupaciones incoherentes entre archivo
 Definicion:
 
 - **Nivel 0**: sin agrupar. Un nodo por archivo. Es el comportamiento actual.
-- **Nivel N >= 1**: el grupo es el prefijo de los primeros `N` segmentos de directorio de la ruta.
-- Un archivo cuyo directorio tiene menos de `N` segmentos se agrupa por su directorio completo.
+- **Nivel N >= 1**: el grupo es el prefijo de los primeros `raiz comun + N` segmentos de directorio de la ruta, con la raiz comun definida en §6.1.1.
+- Un archivo cuyo directorio tiene menos segmentos que eso se agrupa por su directorio completo.
 - Un archivo en la raiz del workspace cae en un grupo unico, rotulado como raiz.
 - Los nodos `external:` y `unresolved:` no tienen ruta de workspace: en cualquier nivel `>= 1` colapsan en un unico grupo externo.
+
+### 6.1.1 La raiz comun no cuenta como nivel
+
+Contar desde la raiz del filesystem tiene un problema que solo aparece con repos reales: casi ninguno tiene el codigo en la raiz. En un proyecto cuyo codigo vive entero bajo `backend/app/`, el nivel 1 da un unico grupo `backend` con todo adentro y el nivel 2 da un unico grupo `backend/app`. Los dos primeros niveles del slider se gastan sin separar nada, y el usuario tiene que atravesarlos para llegar a lo que le interesa: `api`, `routers`, `services`, los modulos.
+
+Esos segmentos iniciales no son una decision de diseno del proyecto —son el lugar donde quedo montado— asi que no deberian consumir niveles. Se define:
+
+> **Raiz comun**: la cantidad de segmentos iniciales de directorio que, contados desde la raiz, **producen un unico grupo** para todos los nodos del workspace. Los niveles se cuentan a partir de ahi.
+
+Sobre la eleccion de la definicion. La alternativa era comprimir mientras hubiera una sola **carpeta** hija, ignorando los archivos que viven en el camino. Es mas agresiva: en un `backend/` con cuarenta archivos sueltos y un solo `app/`, saltaria por encima de `backend` y dejaria esos cuarenta archivos en un grupo al que el slider ya no llega. La definicion adoptada se detiene ahi, y a cambio da dos propiedades que valen mas que la agresividad:
+
+1. **El nivel 1 siempre separa.** Si el conjunto admite mas de un grupo, el nivel 1 los produce. Es exactamente el defecto que origino esta seccion, eliminado por construccion y no por heuristica.
+2. **Ningun archivo queda por encima del recorte.** Un archivo mas superficial que la raiz comun no puede existir, porque su sola presencia habria detenido el recorte antes.
+
+Consecuencias que hay que fijar:
+
+- **El id del grupo conserva la ruta completa** (`backend/app/api`, no `api`). Es una ruta real: la clasificacion de roles de SPEC-006 se evalua sobre sus segmentos y el panel de detalle la muestra. El recorte afecta la aritmetica del nivel, no la identidad.
+- **El rotulo de desempate es relativo a la raiz comun.** Dos carpetas `models` en distintas ramas muestran `api/v1/models` y `workers/models`, sin arrastrar el prefijo que comparten con todo el resto.
+- **La raiz comun se calcula sobre el snapshot completo, nunca sobre el conjunto filtrado.** Es una propiedad del proyecto. Derivarla de lo filtrado haria que ocultar los tests corriera la raiz y cambiara en silencio el significado de cada nivel y, con el, todos los ids de grupo.
+- **Un archivo suelto en la raiz del workspace desactiva el recorte.** Correcto: ahi la raiz si distingue, y `setup.py` genuinamente no es parte de `backend/`.
+- **Niveles utiles = profundidad maxima − raiz comun.** Un workspace de una sola carpeta da 0 y el control se oculta: no hay nada por lo que agrupar. Antes ofrecia un nivel que producia un solo grupo.
 
 ### 6.2 El agrupamiento es una transformacion, no un modo
 
@@ -126,11 +147,11 @@ lado = r * sqrt(PI)   ~ 1.772 * r
 ### FR-1 Control de nivel
 
 - Slider en la barra del dashboard, junto a `Depth` y `View 2.0`.
-- Rango de 0 al maximo de profundidad de directorios presente en el conjunto filtrado, con un tope duro documentado.
+- Rango de 0 a la profundidad maxima del conjunto filtrado **menos la raiz comun** (§6.1.1), con un tope duro documentado.
 - Valor por defecto 0, que preserva el comportamiento actual.
 - La etiqueta muestra el nivel y cuantos grupos produce, para que el usuario vea el efecto antes de soltar.
 
-**El numero del nivel y la direccion del slider no coinciden, y hay que cuidarlo.** El nivel cuenta segmentos desde la raiz (§6.1), asi que un nivel **mas bajo** es el mas grueso: nivel 1 es `app`, nivel 3 es `app/services/orders`. Ordenados de fino a grueso, los estados son:
+**El numero del nivel y la direccion del slider no coinciden, y hay que cuidarlo.** El nivel cuenta segmentos desde la raiz comun (§6.1, §6.1.1), asi que un nivel **mas bajo** es el mas grueso: en un proyecto bajo `backend/app/`, el nivel 1 es `backend/app/services` y el nivel 2 `backend/app/services/orders`. Ordenados de fino a grueso, los estados son:
 
 ```
 archivos (0)  →  N segmentos  →  ...  →  2 segmentos  →  1 segmento
@@ -146,12 +167,13 @@ Criterios de aceptacion:
 - Conservar mas segmentos nunca fusiona grupos: la particion se refina, no se mezcla.
 - Mover el slider hacia el lado "mas agrupamiento" nunca aumenta la cantidad de nodos.
 - El maximo del slider no produce un nivel vacio ni un unico grupo trivial salvo que el workspace realmente sea plano.
+- El extremo mas grueso del slider produce mas de un grupo siempre que el conjunto admita mas de uno (§6.1.1), y el control se oculta cuando no lo admite.
 
 ### FR-2 Agrupamiento de nodos
 
-- Clave de grupo segun §6.1, calculada sobre el conjunto **ya filtrado**.
+- Clave de grupo segun §6.1, calculada sobre el conjunto **ya filtrado**, con la raiz comun tomada del snapshot **sin filtrar** (§6.1.1).
 - Cada grupo expone: id (la ruta del prefijo), rotulo, cantidad de archivos, metricas agregadas y metricas por archivo.
-- Rotulo: el ultimo segmento de la ruta. Si dos grupos visibles comparten ese ultimo segmento, ambos pasan a mostrar su ruta completa.
+- Rotulo: el ultimo segmento de la ruta. Si dos grupos visibles comparten ese ultimo segmento, ambos pasan a mostrar su ruta relativa a la raiz comun.
 
 Criterios de aceptacion:
 
@@ -276,7 +298,9 @@ Criterios de aceptacion:
 ### NFR-4 Observabilidad
 
 - `graphGroupingLevelChanged level=<n>`
-- `graphGrouped level=<n> files=<n> groups=<n> internalEdges=<n> externalGroup=<0|1>`
+- `graphGrouped level=<n> rootDepth=<n> files=<n> groups=<n> internalEdges=<n> droppedEdges=<n>`
+
+`rootDepth` esta en la traza porque sin el la linea es ambigua: el mismo `level=1` significa carpetas distintas en dos proyectos con raices de distinta profundidad.
 
 ## 9. Contratos de Datos
 
