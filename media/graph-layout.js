@@ -586,6 +586,13 @@
   const LABEL_BASELINE_SHIFT = 3;
 
   /**
+   * Cuanto crece la etiqueta del nodo seleccionado. Debe seguir a `.graph-label.emphasized` en
+   * media/styles.css: si el render la agranda y el calculo reserva la caja chica, la etiqueta
+   * pisa a sus vecinas justo donde el usuario esta mirando.
+   */
+  const LABEL_EMPHASIS_SCALE = 1.3;
+
+  /**
    * Radio a asumir cuando el llamador no aporta uno. El radio real lo decide graph-encoding a
    * partir de `lineCount` (SPEC-007 FR-1); aca solo se necesita para reservar la caja de la
    * etiqueta, que arranca al borde del circulo.
@@ -624,14 +631,22 @@
    * etiqueta se oculta. Ocultar es preferible a superponer: el nodo sigue siendo seleccionable y
    * el panel de detalle da su identidad completa.
    *
-   * Los nodos de mayor grado se colocan primero: si hay que sacrificar una etiqueta, que sea la de
-   * un nodo periferico y no la de un hub.
+   * El nodo enfatizado —el seleccionado— se coloca primero, con lo que siempre se queda con su
+   * posicion natural y nunca es el que se oculta. Despues van los de mayor grado: si hay que
+   * sacrificar una etiqueta, que sea la de un nodo periferico y no la de un hub.
    */
-  function resolveLabelPlacements(nodes, positions, radiusByNode) {
+  function resolveLabelPlacements(nodes, positions, radiusByNode, emphasizedNodeId) {
     const placements = new Map();
     const placedBoxes = [];
 
+    const rank = (node) => (node?.id === emphasizedNodeId ? 1 : 0);
+
     const ordered = (nodes || []).slice().sort((a, b) => {
+      const emphasisDelta = rank(b) - rank(a);
+      if (emphasisDelta !== 0) {
+        return emphasisDelta;
+      }
+
       const degreeDelta = ((b?.inDegree || 0) + (b?.outDegree || 0)) - ((a?.inDegree || 0) + (a?.outDegree || 0));
       return degreeDelta !== 0 ? degreeDelta : String(a?.id).localeCompare(String(b?.id));
     });
@@ -642,8 +657,12 @@
         continue;
       }
 
+      const emphasized = node.id === emphasizedNodeId;
+      const scale = emphasized ? LABEL_EMPHASIS_SCALE : 1;
+      const lineHeight = LABEL_LINE_HEIGHT * scale;
+
       const left = point.x + radiusOf(node.id, radiusByNode) + LABEL_GAP;
-      const right = left + estimateLabelWidth(node.label || node.id);
+      const right = left + (estimateLabelWidth(node.label || node.id) * scale);
       const baseY = point.y + LABEL_BASELINE_SHIFT;
 
       let chosenY = null;
@@ -652,8 +671,8 @@
         const box = {
           left,
           right,
-          top: y - (LABEL_LINE_HEIGHT / 2),
-          bottom: y + (LABEL_LINE_HEIGHT / 2)
+          top: y - (lineHeight / 2),
+          bottom: y + (lineHeight / 2)
         };
 
         if (placedBoxes.some((other) => boxesOverlap(box, other))) {
@@ -666,8 +685,8 @@
       }
 
       placements.set(node.id, chosenY === null
-        ? { y: baseY, visible: false }
-        : { y: chosenY, visible: true });
+        ? { y: baseY, visible: false, emphasized }
+        : { y: chosenY, visible: true, emphasized });
     }
 
     return placements;
@@ -713,6 +732,7 @@
     LABEL_RESERVE,
     COLLISION_ANCHOR_REACH,
     LABEL_LINE_HEIGHT,
-    LABEL_MAX_OFFSET
+    LABEL_MAX_OFFSET,
+    LABEL_EMPHASIS_SCALE
   };
 });

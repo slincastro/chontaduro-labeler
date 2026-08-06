@@ -714,6 +714,14 @@
   pointer-events:none;
 }
 
+/* Etiqueta del nodo seleccionado. El 13px es 10px x LABEL_EMPHASIS_SCALE en
+   media/graph-layout.js: si los dos valores se separan, la caja reservada deja de coincidir con
+   lo que se dibuja y la etiqueta pisa a sus vecinas. */
+.graph-label.emphasized{
+  font-size:13px;
+  fill:#0b0b0b;
+}
+
 .graph-charts-section{
   margin-top:12px;
   border:1px solid #ddd;

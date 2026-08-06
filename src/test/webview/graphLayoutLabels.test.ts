@@ -6,7 +6,8 @@ const graphLayout = require('../../../media/graph-layout') as {
   resolveLabelPlacements(
     nodes: LabelNode[],
     positions: Map<string, Point>,
-    radiusByNode?: Map<string, number>
+    radiusByNode?: Map<string, number>,
+    emphasizedNodeId?: string
   ): Map<string, Placement>;
   estimateLabelWidth(text: string): number;
   LABEL_LINE_HEIGHT: number;
@@ -18,7 +19,7 @@ const FALLBACK_RADIUS = 6;
 
 interface LabelNode { id: string; label?: string; inDegree?: number; outDegree?: number; }
 interface Point { x: number; y: number; }
-interface Placement { y: number; visible: boolean; }
+interface Placement { y: number; visible: boolean; emphasized: boolean; }
 
 const { resolveLabelPlacements, estimateLabelWidth, LABEL_LINE_HEIGHT, LABEL_MAX_OFFSET } = graphLayout;
 
@@ -192,6 +193,60 @@ suite('Label placement Test Suite', () => {
 
   test('Should tolerate an empty node list', () => {
     assert.strictEqual(resolveLabelPlacements([], new Map()).size, 0);
+  });
+
+  test('Should always keep the emphasized label at its natural position', () => {
+    // The selected node is the one the user is looking at, so it is placed first and can never
+    // be the one that gets nudged or dropped.
+    const nodes = Array.from({ length: 15 }, (_, index) => node(`app/domain/entity_${index}.py`, index));
+    const positions = new Map(nodes.map((item, index) => [item.id, { x: 100 + index * 4, y: 200 }]));
+    const chosen = nodes[0];   // the lowest degree, so without emphasis it would lose
+
+    const placements = resolveLabelPlacements(nodes, positions, new Map(), chosen.id);
+
+    assert.strictEqual(placements.get(chosen.id)!.visible, true);
+    assert.strictEqual(placements.get(chosen.id)!.y, 203);
+    assert.strictEqual(placements.get(chosen.id)!.emphasized, true);
+  });
+
+  test('Should lose its natural spot without the emphasis', () => {
+    // The counterpart of the test above: the same node, unemphasized, does get displaced.
+    const nodes = Array.from({ length: 15 }, (_, index) => node(`app/domain/entity_${index}.py`, index));
+    const positions = new Map(nodes.map((item, index) => [item.id, { x: 100 + index * 4, y: 200 }]));
+    const chosen = nodes[0];
+
+    const placement = resolveLabelPlacements(nodes, positions, new Map()).get(chosen.id)!;
+
+    assert.ok(!placement.visible || placement.y !== 203, 'expected it to be nudged or dropped');
+  });
+
+  test('Should reserve a bigger box for the emphasized label', () => {
+    // If the box were reserved at the normal size, the bigger text would overlap its neighbours.
+    const emphasized = node('app/services/a_very_long_module_name.py');
+    const neighbour = node('app/services/b.py');
+    const positions = new Map([
+      [emphasized.id, { x: 100, y: 200 }],
+      [neighbour.id, { x: 100 + (estimateLabelWidth(emphasized.label!) * 1.1), y: 200 }]
+    ]);
+
+    const placements = resolveLabelPlacements([emphasized, neighbour], positions, new Map(), emphasized.id);
+
+    // The neighbour sits inside the enlarged box but outside the normal one, so it has to move.
+    assert.strictEqual(placements.get(emphasized.id)!.y, 203);
+    assert.notStrictEqual(placements.get(neighbour.id)!.y, 203);
+  });
+
+  test('Should mark only the emphasized node as such', () => {
+    const nodes = [node('a.py'), node('b.py')];
+    const positions = new Map([
+      ['a.py', { x: 100, y: 200 }],
+      ['b.py', { x: 600, y: 200 }]
+    ]);
+
+    const placements = resolveLabelPlacements(nodes, positions, new Map(), 'a.py');
+
+    assert.strictEqual(placements.get('a.py')!.emphasized, true);
+    assert.strictEqual(placements.get('b.py')!.emphasized, false);
   });
 
   test('Should account for the supplied node radius when reserving the label box', () => {

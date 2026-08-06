@@ -1321,10 +1321,21 @@
     reportEncodingSummary(anomalies);
 
     // Las etiquetas se corren en Y para no pisarse; las que no encuentran hueco se omiten. Su caja
-    // arranca al borde del circulo, asi que dependen del radio ya calculado.
-    const labelPlacements = graphLayout.resolveLabelPlacements(filteredGraph.nodes, positions, radiusByNode);
+    // arranca al borde del circulo, asi que dependen del radio ya calculado. La del nodo
+    // seleccionado se reserva mas grande, porque asi se dibuja.
+    const labelPlacements = graphLayout.resolveLabelPlacements(
+      filteredGraph.nodes,
+      positions,
+      radiusByNode,
+      graphState.selectedNodeId
+    );
 
-    for (const node of filteredGraph.nodes) {
+    // En SVG el orden de documento es el orden de apilado, asi que el nodo seleccionado se dibuja
+    // ultimo para quedar por encima del resto. El sort es estable: los demas conservan su orden.
+    const drawOrder = filteredGraph.nodes.slice().sort((a, b) =>
+      Number(a.id === graphState.selectedNodeId) - Number(b.id === graphState.selectedNodeId));
+
+    for (const node of drawOrder) {
       const pos = positions.get(node.id);
       if (!pos) {
         continue;
@@ -1369,7 +1380,7 @@
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
       text.setAttribute('x', String(pos.x + radius + 2));
       text.setAttribute('y', String(placement.y));
-      text.setAttribute('class', 'graph-label');
+      text.setAttribute('class', `graph-label ${placement.emphasized ? 'emphasized' : ''}`);
       text.textContent = node.label;
       root.appendChild(text);
     }
