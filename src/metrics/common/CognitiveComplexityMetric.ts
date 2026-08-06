@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const CognitiveComplexityMetric: Metric = {
   name: 'cognitiveComplexity',
   polarity: 'higher-is-worse',
+  aggregation: 'sum',
   description: 'Mide la complejidad cognitiva del código con base en estructuras de control, operadores lógicos, saltos y lambdas anidadas.',
   hasAction: true,
   action: {

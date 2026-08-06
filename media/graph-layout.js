@@ -593,15 +593,15 @@
   const LABEL_EMPHASIS_SCALE = 1.3;
 
   /**
-   * Radio a asumir cuando el llamador no aporta uno. El radio real lo decide graph-encoding a
-   * partir de `lineCount` (SPEC-007 FR-1); aca solo se necesita para reservar la caja de la
-   * etiqueta, que arranca al borde del circulo.
+   * Medio ancho a asumir cuando el llamador no aporta uno. El valor real lo decide graph-encoding
+   * a partir de `lineCount` y de la forma del nodo (SPEC-007 FR-1, SPEC-008 §6.5); aca solo se
+   * necesita para saber donde termina la marca, que es donde arranca su etiqueta.
    */
-  const FALLBACK_RADIUS = 6;
+  const FALLBACK_HALF_EXTENT = 6;
 
-  function radiusOf(nodeId, radiusByNode) {
-    const radius = radiusByNode?.get?.(nodeId);
-    return Number.isFinite(radius) ? radius : FALLBACK_RADIUS;
+  function halfExtentOf(nodeId, halfExtentByNode) {
+    const halfExtent = halfExtentByNode?.get?.(nodeId);
+    return Number.isFinite(halfExtent) ? halfExtent : FALLBACK_HALF_EXTENT;
   }
 
   function estimateLabelWidth(text) {
@@ -640,7 +640,7 @@
    *
    * @param options `{ emphasizedNodeId, bandByNode }`
    */
-  function resolveLabelPlacements(nodes, positions, radiusByNode, options) {
+  function resolveLabelPlacements(nodes, positions, halfExtentByNode, options) {
     const emphasizedNodeId = options?.emphasizedNodeId;
     const bandByNode = options?.bandByNode;
 
@@ -676,7 +676,7 @@
       const scale = emphasized ? LABEL_EMPHASIS_SCALE : 1;
       const lineHeight = LABEL_LINE_HEIGHT * scale;
 
-      const left = point.x + radiusOf(node.id, radiusByNode) + LABEL_GAP;
+      const left = point.x + halfExtentOf(node.id, halfExtentByNode) + LABEL_GAP;
       const right = left + (estimateLabelWidth(node.label || node.id) * scale);
       const baseY = point.y + LABEL_BASELINE_SHIFT;
 

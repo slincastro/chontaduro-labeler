@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const UsingCountMetric: Metric = {
   name: 'usingCount',
   polarity: 'higher-is-worse',
+  aggregation: 'sum',
   description: 'El número de declaraciones de uso/importación en el código (using, import, require).',
 
   extract(document: vscode.TextDocument): MetricResult {

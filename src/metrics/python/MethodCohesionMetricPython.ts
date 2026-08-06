@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const MethodCohesionMetricPython: Metric = {
   name: 'methodCohesionPython',
   polarity: 'higher-is-better',
+  aggregation: 'average',
   description: 'Cohesión de métodos en clases Python basada en el uso de atributos de instancia (self).',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

@@ -25,6 +25,7 @@ export interface ILineCountViewProvider {
   loadGraphViewState(): Promise<void>;
   logGraphLayoutSummary(summary: any): void;
   logGraphEncodingSummary(summary: any): void;
+  logGraphGroupingSummary(summary: any): void;
   highlightDuplicatedCode(document: vscode.TextDocument, duplicatedBlocks: { startLine: number, endLine: number, blockId?: string }[]): void;
   highlightLoops(document: vscode.TextDocument, loopBlocks: { startLine: number, endLine: number, loopType: string }[]): void;
   highlightMethods(document: vscode.TextDocument, methodBlocks: { startLine: number, endLine: number, size: number, name?: string }[]): void;
@@ -179,6 +180,16 @@ export class GraphLayoutSummaryHandler implements MessageHandler {
 export class GraphEncodingSummaryHandler implements MessageHandler {
   handle(message: any, provider: ILineCountViewProvider): boolean {
     provider.logGraphEncodingSummary(message ?? {});
+    return true;
+  }
+}
+
+/**
+ * Handler for the 'graphGroupingSummary' message
+ */
+export class GraphGroupingSummaryHandler implements MessageHandler {
+  handle(message: any, provider: ILineCountViewProvider): boolean {
+    provider.logGraphGroupingSummary(message ?? {});
     return true;
   }
 }

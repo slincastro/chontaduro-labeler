@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const NestingDepthMetricPython: Metric = {
     name: 'nestingDepth',
     polarity: 'higher-is-worse',
+    aggregation: 'max',
     description: 'Detecta la profundidad máxima de anidamiento lógico en Python, incluyendo estructuras multilínea y expresiones.',
   
     extract(document: vscode.TextDocument): MetricResult {

@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const NestingDepthMetric: Metric = {
   name: 'nestingDepth',
   polarity: 'higher-is-worse',
+  aggregation: 'max',
   description: 'el nivel máximo de anidamiento de bloques de código.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { Metric, MetricPolarity, MetricResult } from './Metric';
+import { Metric, MetricAggregation, MetricPolarity, MetricResult } from './Metric';
 
 /**
  * Registry for code metrics that supports common metrics and language-specific metrics.
@@ -146,5 +146,24 @@ export class MetricRegistry {
     this.languageMetrics.forEach((metricsForLanguage) => metricsForLanguage.forEach(collect));
 
     return polarities;
+  }
+
+  /**
+   * Aggregation kind of every registered metric, keyed by metric name.
+   *
+   * Needed by the grouped graph to combine a folder's files into one node (SPEC-008 §6.3), and
+   * derived from the registry for the same reason as the polarities: one place per metric.
+   */
+  public getMetricAggregations(): Record<string, MetricAggregation> {
+    const aggregations: Record<string, MetricAggregation> = {};
+
+    const collect = (metric: Metric) => {
+      aggregations[metric.name] = metric.aggregation;
+    };
+
+    this.commonMetrics.forEach(collect);
+    this.languageMetrics.forEach((metricsForLanguage) => metricsForLanguage.forEach(collect));
+
+    return aggregations;
   }
 }

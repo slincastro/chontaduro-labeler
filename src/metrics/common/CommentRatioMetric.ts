@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const CommentRatioMetric: Metric = {
   name: 'commentRatio',
   polarity: 'higher-is-better',
+  aggregation: 'average',
   description: 'la proporción de líneas de comentarios respecto al total de líneas de código.',
   extract(document: vscode.TextDocument): MetricResult {
     const totalLines = document.lineCount;

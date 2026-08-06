@@ -88,6 +88,13 @@
                    oninput="applyGraphFocusDepth(this.value)" />
             <span id="graphDepthValue" class="graph-depth-value">1</span>
           </div>
+          <div id="graphGroupingControl" class="graph-depth-control" hidden>
+            <label class="graph-depth-label" for="graphGroupingSlider">Group</label>
+            <input id="graphGroupingSlider" class="graph-depth-slider" type="range"
+                   min="0" max="1" step="1" value="0"
+                   oninput="applyGraphGroupingLevel(this.value)" />
+            <span id="graphGroupingValue" class="graph-depth-value">Files</span>
+          </div>
           <label class="graph-layout-toggle" title="Experimental: posiciona cada nodo segun su rol arquitectonico">
             <input type="checkbox" id="graphLayoutToggle" onchange="applyGraphLayoutMode(this.checked)" />
             View 2.0
@@ -110,6 +117,11 @@
             <span class="graph-legend-title">Size</span>
             <span class="graph-legend-size" aria-hidden="true"><i class="graph-legend-dot-min"></i><i class="graph-legend-dot-max"></i></span>
             <span class="graph-legend-text">lines of code</span>
+          </div>
+          <div class="graph-legend-group">
+            <span class="graph-legend-title">Shape</span>
+            <span class="graph-legend-item"><i class="graph-legend-shape-file"></i>file</span>
+            <span class="graph-legend-item"><i class="graph-legend-shape-group"></i>group</span>
           </div>
           <div class="graph-legend-group">
             <span class="graph-legend-title">Colour</span>
@@ -170,6 +182,7 @@
   <script src="{{graphFiltersUri}}" nonce="{{nonce}}"></script>
   <script src="{{graphLayoutUri}}" nonce="{{nonce}}"></script>
   <script src="{{graphEncodingUri}}" nonce="{{nonce}}"></script>
+  <script src="{{graphGroupingUri}}" nonce="{{nonce}}"></script>
   <script src="{{jsUri}}" nonce="{{nonce}}"></script>
 </body>
 </html>

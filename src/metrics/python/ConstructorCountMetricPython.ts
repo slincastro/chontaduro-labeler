@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const ConstructorCountMetricPython: Metric = {
   name: 'constructorCountPython',
   polarity: 'neutral',
+  aggregation: 'sum',
   description: 'El número total de constructores definidos en el código Python.',
   hasAction: true,
   action: {

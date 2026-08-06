@@ -247,6 +247,30 @@
     return { scoreByNode, bandByNode, bandCounts, unscoredCount };
   }
 
+  /* ╭────────── Forma ──────────╮ */
+
+  /**
+   * Lado del cuadrado que tiene la misma area que un circulo de radio `r`.
+   *
+   * Sin esto, usar `2r` como lado daria area `4r²` frente a `πr² ≈ 3.14r²` del circulo: los
+   * grupos se verian un 27% mas grandes de lo que su valor indica, y el tamano dejaria de ser
+   * comparable entre formas (SPEC-008 §6.5).
+   */
+  const SQUARE_SIDE_FACTOR = Math.sqrt(Math.PI);
+
+  function squareSideFor(radius) {
+    return radius * SQUARE_SIDE_FACTOR;
+  }
+
+  /**
+   * Cuanto se extiende la marca a cada lado de su centro. Para un circulo es el radio; para un
+   * cuadrado, medio lado. Lo consumen la colocacion de etiquetas y el encuadre, que necesitan
+   * saber donde termina la marca, no de que forma es.
+   */
+  function halfExtentFor(radius, isGroup) {
+    return isGroup ? squareSideFor(radius) / 2 : radius;
+  }
+
   /** Orden de apilado de un nodo. Los que no tienen score van al fondo: no dicen nada. */
   const UNSCORED_STACK_ORDER = -1;
 
@@ -290,11 +314,14 @@
     bandName,
     computeNodeAnomalies,
     sortNodesForDrawing,
+    squareSideFor,
+    halfExtentFor,
     clearEncodingCache,
     percentile,
     MIN_RADIUS,
     MAX_RADIUS,
     SIZE_SATURATION_PERCENTILE,
+    SQUARE_SIDE_FACTOR,
     SIZE_METRIC,
     METRICS_WITH_OWN_CHANNEL,
     BAND_THRESHOLDS,

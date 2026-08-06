@@ -287,3 +287,52 @@ suite('Metrics with their own channel Test Suite', () => {
     }
   });
 });
+
+suite('Shape and extent Test Suite', () => {
+  const shapes = graphEncoding as unknown as {
+    squareSideFor(radius: number): number;
+    halfExtentFor(radius: number, isGroup: boolean): number;
+    SQUARE_SIDE_FACTOR: number;
+  };
+
+  test('Should give a square the same area as the circle it replaces', () => {
+    // Using 2r as the side would make a group look 27% bigger than its value says, and size
+    // would stop being comparable between shapes (SPEC-008 §6.5).
+    for (const radius of [6, 10, 13.5, 20]) {
+      const side = shapes.squareSideFor(radius);
+      const squareArea = side * side;
+      const circleArea = Math.PI * radius * radius;
+
+      assert.ok(
+        Math.abs(squareArea - circleArea) < 1e-9,
+        `radius ${radius}: square ${squareArea.toFixed(2)} vs circle ${circleArea.toFixed(2)}`
+      );
+    }
+  });
+
+  test('Should make the square side wider than the radius but narrower than the diameter', () => {
+    const side = shapes.squareSideFor(10);
+
+    assert.ok(side > 10 && side < 20, `unexpected side ${side}`);
+  });
+
+  test('Should report the radius as the half extent of a file', () => {
+    assert.strictEqual(shapes.halfExtentFor(12, false), 12);
+  });
+
+  test('Should report half the side as the half extent of a group', () => {
+    assert.strictEqual(shapes.halfExtentFor(12, true), shapes.squareSideFor(12) / 2);
+  });
+
+  test('Should make an equal-area square narrower across than the circle', () => {
+    // Half a side is r * sqrt(PI) / 2 ~ 0.886r, so the flat edge sits *inside* the circle; what
+    // sticks out is the corner, at ~1.25r. The label starts at the flat edge, which is why the
+    // half extent is the right measure for it and the radius is not.
+    const radius = 12;
+    const halfSide = shapes.halfExtentFor(radius, true);
+    const cornerReach = halfSide * Math.SQRT2;
+
+    assert.ok(halfSide < radius, `half side ${halfSide} should sit inside the radius`);
+    assert.ok(cornerReach > radius, `the corner ${cornerReach} should stick out past the radius`);
+  });
+});

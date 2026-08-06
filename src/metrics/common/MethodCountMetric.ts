@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const MethodCountMetric: Metric = {
   name: 'methodCount',
   polarity: 'higher-is-worse',
+  aggregation: 'sum',
   description: 'el número total de métodos definidos en el código.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

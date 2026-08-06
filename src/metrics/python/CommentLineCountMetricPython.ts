@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const CommentLineCountMetricPython: Metric = {
   name: 'commentLineCountPython',
   polarity: 'neutral',
+  aggregation: 'sum',
   description: 'Cuenta solo las líneas de comentarios usando # en código Python.',
   extract(document: vscode.TextDocument): MetricResult {
     let commentLineCount = 0;

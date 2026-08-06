@@ -25,6 +25,7 @@ export class Webview {
     const graphFiltersUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','graph-filters.js')).toString();
     const graphLayoutUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','graph-layout.js')).toString();
     const graphEncodingUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','graph-encoding.js')).toString();
+    const graphGroupingUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri,'media','graph-grouping.js')).toString();
 
     const isSidebar = context.surface === 'sidebar';
     const sidebarMode = isSidebar ? (context.sidebarMode ?? 'file') : undefined;
@@ -43,6 +44,7 @@ export class Webview {
       graphFiltersUri,
       graphLayoutUri,
       graphEncodingUri,
+      graphGroupingUri,
       nonce: this.nonce()
     });
   }

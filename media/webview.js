@@ -18,6 +18,7 @@
 
   let graphSnapshot = null;
   let metricPolarity = {};
+  let metricAggregation = {};
   let workspacePythonFiles = 0;
   let isDashboardVisible = false;
   let graphStateLoaded = false;
@@ -31,6 +32,7 @@
     selectedEdgeId: undefined,
     focusDepth: 1,
     layoutMode: 'circular',
+    groupingLevel: 0,
     zoom: 1,
     panX: 0,
     panY: 0
@@ -42,7 +44,9 @@
   let graphPointerDownY = 0;
   let graphPointerPanned = false;
   let lastSemanticLayout = null;
+  let lastGroupedGraph = null;
   let lastLoggedLayoutSummary = '';
+  let lastLoggedGroupingSummary = '';
   let lastLoggedEncodingSummary = '';
 
   /* ╭────────── Utilidades de UI ──────────╮ */
@@ -133,6 +137,124 @@
     if (axisLabels) {
       axisLabels.hidden = !(isSemantic && lastSemanticLayout?.hasAnchors);
     }
+  }
+
+  /* ╭────────── Nivel de agrupamiento ──────────╮ */
+
+  /**
+   * El nivel cuenta segmentos desde la raiz, asi que un nivel mas bajo es el mas grueso. El
+   * slider se presenta al reves para que moverlo hacia la derecha signifique siempre "mas
+   * agrupamiento" (SPEC-008 FR-1): posicion 0 son archivos, y de ahi en adelante se va perdiendo
+   * un segmento por paso hasta llegar al mas grueso.
+   */
+  function groupingSliderMax() {
+    return graphGrouping.maxUsefulGroupingLevel(getFilteredFileGraph().nodes);
+  }
+
+  function levelFromSliderPosition(position, maxUseful) {
+    const numeric = Math.trunc(Number(position));
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      return 0;
+    }
+    return Math.max(1, maxUseful - Math.min(numeric, maxUseful) + 1);
+  }
+
+  function sliderPositionFromLevel(level, maxUseful) {
+    const normalized = graphGrouping.normalizeGroupingLevel(level);
+    if (normalized === 0 || maxUseful === 0) {
+      return 0;
+    }
+    return Math.max(1, maxUseful - Math.min(normalized, maxUseful) + 1);
+  }
+
+  function groupingLabel(level, groupCount, fileCount) {
+    return level === 0 ? `Files (${fileCount})` : `${groupCount} groups`;
+  }
+
+  function updateGroupingControls() {
+    const control = document.getElementById('graphGroupingControl');
+    const slider = document.getElementById('graphGroupingSlider');
+    const value = document.getElementById('graphGroupingValue');
+    if (!control) {
+      return;
+    }
+
+    const maxUseful = groupingSliderMax();
+
+    // Un workspace plano no tiene niveles que ofrecer.
+    control.hidden = maxUseful === 0;
+    if (control.hidden) {
+      return;
+    }
+
+    const level = graphGrouping.normalizeGroupingLevel(graphState.groupingLevel);
+    const position = sliderPositionFromLevel(level, maxUseful);
+
+    if (slider) {
+      slider.max = String(maxUseful);
+      slider.value = String(position);
+      slider.setAttribute('aria-valuetext', groupingLabel(level, lastGroupedGraph?.nodes?.length ?? 0, getFilteredFileGraph().nodes.length));
+    }
+    if (value) {
+      value.textContent = groupingLabel(
+        level,
+        lastGroupedGraph?.nodes?.length ?? 0,
+        getFilteredFileGraph().nodes.length
+      );
+    }
+  }
+
+  /**
+   * Cambia el nivel y traslada la seleccion al equivalente del nuevo nivel, en lugar de perderla
+   * cada vez que se mueve el slider (SPEC-008 FR-9).
+   */
+  function applyGraphGroupingLevel(sliderPosition) {
+    const maxUseful = groupingSliderMax();
+    const nextLevel = levelFromSliderPosition(sliderPosition, maxUseful);
+    if (nextLevel === graphGrouping.normalizeGroupingLevel(graphState.groupingLevel)) {
+      return;
+    }
+
+    const previousGrouped = lastGroupedGraph;
+
+    graphState.groupingLevel = nextLevel;
+    graphGrouping.clearGroupingCache();
+    baselineCache = null;
+    lastLoggedGroupingSummary = '';
+
+    const nextGrouped = getBaseFilteredGraph();
+    graphState.selectedNodeId = graphGrouping.remapSelection(
+      graphState.selectedNodeId,
+      previousGrouped,
+      nextGrouped
+    );
+    graphState.selectedEdgeId = undefined;
+
+    if (!graphState.selectedNodeId) {
+      resetGraphDetailsPanel();
+    }
+
+    updateSelectionControls();
+    updateGroupingControls();
+    persistGraphViewState();
+    renderGraph(false);
+  }
+
+  /** Resumen del agrupamiento, trazado solo cuando cambia (SPEC-008 NFR-4). */
+  function reportGroupingSummary(grouped, fileCount) {
+    const signature = `${grouped.level}|${fileCount}|${grouped.nodes.length}|${grouped.internalEdges}`;
+    if (signature === lastLoggedGroupingSummary) {
+      return;
+    }
+
+    lastLoggedGroupingSummary = signature;
+    send('graphGroupingSummary', {
+      level: grouped.level,
+      files: fileCount,
+      groups: grouped.nodes.length,
+      internalEdges: grouped.internalEdges,
+      droppedEdges: grouped.droppedEdges
+    });
   }
 
   /** Reparto de bandas, trazado solo cuando cambia (SPEC-007 NFR-5). */
@@ -911,13 +1033,44 @@
     if (excludeTests) excludeTests.checked = Boolean(graphState.excludeTestFiles);
 
     updateLayoutControls();
+    updateGroupingControls();
   }
 
   /* Provided by media/graph-filters.js and media/graph-layout.js, loaded before this script. */
   const graphFilters = globalThis.ChontaduroGraphFilters;
   const graphLayout = globalThis.ChontaduroGraphLayout;
   const graphEncoding = globalThis.ChontaduroGraphEncoding;
+  const graphGrouping = globalThis.ChontaduroGraphGrouping;
   const normalizeLayoutMode = graphLayout.normalizeLayoutMode;
+
+  /**
+   * Vista de un nodo para comparar contra la referencia.
+   *
+   * Un grupo se compara por sus valores **por archivo**, no por los agregados: si no, una carpeta
+   * con muchos archivos acumularia desviacion en todas las metricas de conteo a la vez y el color
+   * terminaria diciendo "esta carpeta es grande" (SPEC-008 §6.4). El tamano si usa el agregado.
+   *
+   * La referencia y las desviaciones tienen que usar la misma vista, o los z quedan sin sentido.
+   */
+  function comparisonNode(node) {
+    return node?.isGroup ? { ...node, metrics: node.metricsPerFile || {} } : node;
+  }
+
+  function comparisonNodes(nodes) {
+    return (nodes || []).map(comparisonNode);
+  }
+
+  /** Medio ancho de cada marca: el radio si es circulo, medio lado si es cuadrado. */
+  function currentHalfExtents(nodes, radiusByNode) {
+    const halfExtents = new Map();
+
+    for (const node of nodes || []) {
+      const radius = radiusByNode.get(node.id) ?? graphEncoding.MIN_RADIUS;
+      halfExtents.set(node.id, graphEncoding.halfExtentFor(radius, !!node.isGroup));
+    }
+
+    return halfExtents;
+  }
 
   /** Tamano de cada nodo, sobre el conjunto a nivel de filtro para que enfocar no lo cambie. */
   function currentNodeSizing() {
@@ -935,7 +1088,10 @@
     const signature = nodes.map((node) => node.id).sort().join('|');
 
     if (!baselineCache || baselineCache.signature !== signature) {
-      baselineCache = { signature, baselines: graphFilters.computeMetricBaselines(nodes) };
+      baselineCache = {
+        signature,
+        baselines: graphFilters.computeMetricBaselines(comparisonNodes(nodes))
+      };
     }
 
     return baselineCache.baselines;
@@ -947,7 +1103,7 @@
 
     return graphEncoding.computeNodeAnomalies(
       getBaseFilteredGraph().nodes,
-      (node) => graphFilters.computeNodeDeviations(node, baselines, metricPolarity),
+      (node) => graphFilters.computeNodeDeviations(comparisonNode(node), baselines, metricPolarity),
       graphFilters.deviationValence
     );
   }
@@ -956,6 +1112,9 @@
 
   /* The "All" stop sits at the inclusive end of the slider, past the deepest ring. */
   const DEPTH_SLIDER_ALL_POSITION = graphFilters.FOCUS_DEPTH_MAX + 1;
+
+  /** Cuantos archivos de un grupo se listan antes de resumir el resto. */
+  const GROUP_MEMBERS_SHOWN = 8;
 
   function sliderPositionFromDepth(depth) {
     return depth === graphFilters.FOCUS_DEPTH_ALL ? DEPTH_SLIDER_ALL_POSITION : depth;
@@ -1018,7 +1177,13 @@
     root.setAttribute('transform', `translate(${panX}, ${panY}) scale(${zoom})`);
   }
 
-  function getBaseFilteredGraph() {
+  /**
+   * Grafo a nivel de filtro, todavia con un nodo por archivo.
+   *
+   * Casi nada deberia consumir esto directamente: el resto del pipeline usa
+   * `getBaseFilteredGraph()`, que le aplica encima el agrupamiento.
+   */
+  function getFilteredFileGraph() {
     if (!graphSnapshot) {
       return { nodes: [], edges: [] };
     }
@@ -1063,6 +1228,27 @@
       nodes: Array.from(candidateNodes.values()),
       edges: visibleEdges
     };
+  }
+
+  /**
+   * El grafo que consume todo el pipeline: filtrado y despues agrupado.
+   *
+   * El agrupamiento se inserta aca a proposito (SPEC-008 §6.2). Desde este punto en adelante
+   * —referencia, color, tamano, layout, foco, plots, detalle— nadie necesita saber si un nodo es
+   * un archivo o una carpeta: recibe nodos y aristas como siempre.
+   *
+   * El orden importa: primero se filtra y despues se agrupa, para que excluir tests de el tamano
+   * real de cada carpeta sin ellos.
+   */
+  function getBaseFilteredGraph() {
+    const grouped = graphGrouping.groupGraph(
+      getFilteredFileGraph(),
+      graphState.groupingLevel,
+      metricAggregation
+    );
+
+    lastGroupedGraph = grouped;
+    return grouped;
   }
 
   function applySelectedNodeFocus(filteredGraph) {
@@ -1150,8 +1336,9 @@
         continue;
       }
 
+      // Una arista agrupada representa varias del grafo de archivos: cuenta por su peso.
       const key = `${edge.relationType} ${direction}`;
-      counts.set(key, (counts.get(key) || 0) + 1);
+      counts.set(key, (counts.get(key) || 0) + (edge.weight || 1));
     }
 
     if (counts.size === 0) {
@@ -1200,6 +1387,41 @@
     }).join('');
   }
 
+  /** Cuanto codigo hay en el grupo: el total agregado, que las filas por archivo no dicen. */
+  function renderGroupSummary(node) {
+    if (!node.isGroup) {
+      return '';
+    }
+
+    const totalLines = node.metrics?.lineCount;
+    const linesText = Number.isFinite(totalLines) ? ` · ${Math.round(totalLines)} lines` : '';
+    const fileWord = node.fileCount === 1 ? 'file' : 'files';
+
+    return `
+      <div class="graph-detail-degree">${escapeHtml(node.fileCount)} ${fileWord}${escapeHtml(linesText)}</div>
+      <div class="graph-detail-relation">Internal coupling: ${escapeHtml(node.internalEdges || 0)}</div>
+    `;
+  }
+
+  /** Un grupo no se puede abrir, asi que en lugar del boton se dice que hay adentro. */
+  function renderGroupMembers(node) {
+    const members = node.memberIds || [];
+    if (members.length === 0) {
+      return '<div class="graph-detail-muted">This group has no files in view.</div>';
+    }
+
+    const shown = members.slice(0, GROUP_MEMBERS_SHOWN);
+    const remaining = members.length - shown.length;
+
+    return `
+      <div class="graph-detail-section">Files</div>
+      <ul class="graph-detail-members">
+        ${shown.map((memberId) => `<li title="${escapeHtml(memberId)}">${escapeHtml(memberId)}</li>`).join('')}
+      </ul>
+      ${remaining > 0 ? `<div class="graph-detail-muted">+${escapeHtml(remaining)} more</div>` : ''}
+    `;
+  }
+
   function showNodeDetails(node, filteredGraph) {
     const body = document.getElementById('graphDetailsBody');
     if (!body || !node) {
@@ -1211,7 +1433,7 @@
 
     // Baseline over the filter-level set, never the focused one.
     const baselines = currentBaselines();
-    const deviations = graphFilters.computeNodeDeviations(node, baselines, metricPolarity);
+    const deviations = graphFilters.computeNodeDeviations(comparisonNode(node), baselines, metricPolarity);
 
     const sampleSize = deviations.length > 0 ? deviations[0].n : 0;
     const baselineNote = sampleSize < graphFilters.MIN_BASELINE_SAMPLES
@@ -1232,6 +1454,7 @@
     // the node. It stays reachable as the ID tooltip and is what Open File uses.
     body.innerHTML = `
       <div class="graph-detail-id" title="${escapeHtml(node.filePath || node.id)}">${escapeHtml(node.id)}</div>
+      ${renderGroupSummary(node)}
       <div class="graph-detail-degree">Degree ${escapeHtml(node.inDegree + node.outDegree)} · in ${escapeHtml(node.inDegree)} · out ${escapeHtml(node.outDegree)}</div>
       <div class="graph-detail-degree">In view: ${edgesIn.length} in / ${edgesOut.length} out</div>
       ${renderRelationCounts(node.id, filteredGraph)}
@@ -1239,8 +1462,9 @@
       ${scoreRow}
       <div class="graph-detail-section">Metrics vs baseline</div>
       ${baselineNote}
+      ${node.isGroup ? '<div class="graph-detail-muted">Values are per file, so folders of different sizes stay comparable.</div>' : ''}
       <div class="graph-metric-rows">${renderDeviationRows(deviations)}</div>
-      <button class="graph-btn" onclick="openSelectedGraphNodeFile()">Open File</button>
+      ${node.isGroup ? renderGroupMembers(node) : '<button class="graph-btn" onclick="openSelectedGraphNodeFile()">Open File</button>'}
     `;
   }
 
@@ -1317,8 +1541,13 @@
     }
 
     const radiusByNode = currentNodeSizing().radiusByNode;
+    const halfExtentByNode = currentHalfExtents(filteredGraph.nodes, radiusByNode);
     const anomalies = currentNodeAnomalies();
     reportEncodingSummary(anomalies);
+    updateGroupingControls();
+    if (lastGroupedGraph?.grouped) {
+      reportGroupingSummary(lastGroupedGraph, getFilteredFileGraph().nodes.length);
+    }
 
     // Las etiquetas se corren en Y para no pisarse; las que no encuentran hueco se omiten. Su caja
     // arranca al borde del circulo, asi que dependen del radio ya calculado. La del nodo
@@ -1326,7 +1555,7 @@
     const labelPlacements = graphLayout.resolveLabelPlacements(
       filteredGraph.nodes,
       positions,
-      radiusByNode,
+      halfExtentByNode,
       { emphasizedNodeId: graphState.selectedNodeId, bandByNode: anomalies.bandByNode }
     );
 
@@ -1343,11 +1572,26 @@
         continue;
       }
 
-      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-      circle.setAttribute('cx', String(pos.x));
-      circle.setAttribute('cy', String(pos.y));
       const radius = radiusByNode.get(node.id) ?? graphEncoding.MIN_RADIUS;
-      circle.setAttribute('r', String(radius));
+      const halfExtent = halfExtentByNode.get(node.id) ?? radius;
+
+      // El cuadrado dice "esto es un conjunto, no un archivo". Su lado sale de la misma area que
+      // el circulo equivalente, para que el tamano siga siendo comparable entre formas.
+      const circle = node.isGroup
+        ? document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+        : document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+
+      if (node.isGroup) {
+        const side = graphEncoding.squareSideFor(radius);
+        circle.setAttribute('x', String(pos.x - (side / 2)));
+        circle.setAttribute('y', String(pos.y - (side / 2)));
+        circle.setAttribute('width', String(side));
+        circle.setAttribute('height', String(side));
+      } else {
+        circle.setAttribute('cx', String(pos.x));
+        circle.setAttribute('cy', String(pos.y));
+        circle.setAttribute('r', String(radius));
+      }
 
       const isExternal = node.id.startsWith('external:') || node.id.startsWith('unresolved:');
       const isSelected = graphState.selectedNodeId === node.id;
@@ -1380,7 +1624,7 @@
       }
 
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      text.setAttribute('x', String(pos.x + radius + 2));
+      text.setAttribute('x', String(pos.x + halfExtent + 2));
       text.setAttribute('y', String(placement.y));
       text.setAttribute('class', `graph-label ${placement.emphasized ? 'emphasized' : ''}`);
       text.textContent = node.label;
@@ -1572,6 +1816,7 @@
     let maxY = Number.NEGATIVE_INFINITY;
 
     const radiusByNode = currentNodeSizing().radiusByNode;
+    const halfExtentByNode = currentHalfExtents(filteredGraph.nodes, radiusByNode);
 
     for (const node of filteredGraph.nodes) {
       const pos = positions.get(node.id);
@@ -1579,7 +1824,7 @@
         continue;
       }
 
-      const radius = radiusByNode.get(node.id) ?? graphEncoding.MIN_RADIUS;
+      const radius = halfExtentByNode.get(node.id) ?? graphEncoding.MIN_RADIUS;
       minX = Math.min(minX, pos.x - radius);
       minY = Math.min(minY, pos.y - radius);
       maxX = Math.max(maxX, pos.x + radius);
@@ -1654,6 +1899,7 @@
         selectedNodeId: graphState.selectedNodeId,
         focusDepth: normalizeFocusDepth(graphState.focusDepth),
         layoutMode: normalizeLayoutMode(graphState.layoutMode),
+        groupingLevel: graphGrouping.normalizeGroupingLevel(graphState.groupingLevel),
         zoom: graphState.zoom,
         panX: graphState.panX,
         panY: graphState.panY
@@ -1745,6 +1991,7 @@
   window.clearGraphSelection = clearGraphSelection;
   window.applyGraphFocusDepth = applyGraphFocusDepth;
   window.applyGraphLayoutMode = applyGraphLayoutMode;
+  window.applyGraphGroupingLevel = applyGraphGroupingLevel;
   window.fitGraphToScreen = fitGraphToScreen;
   window.openSelectedGraphNodeFile = openSelectedGraphNodeFile;
 
@@ -1800,6 +2047,8 @@
       case 'workspaceGraphLoaded':
         graphSnapshot = msg.snapshot;
         metricPolarity = msg.metricPolarity || {};
+        metricAggregation = msg.metricAggregation || {};
+        graphGrouping.clearGroupingCache();
         baselineCache = null;
         lastLoggedEncodingSummary = '';
         graphEncoding.clearEncodingCache();

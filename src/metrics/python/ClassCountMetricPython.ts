@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const PythonClassCountMetricPython: Metric = {
   name: 'pythonClassCount',
   polarity: 'neutral',
+  aggregation: 'sum',
   description: 'El número total de clases definidas en el archivo Python.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

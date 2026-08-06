@@ -28,6 +28,7 @@ import {
   LoadGraphViewStateHandler,
   GraphLayoutSummaryHandler,
   GraphEncodingSummaryHandler,
+  GraphGroupingSummaryHandler,
   StartOpenAIRequestHandler,
   EndOpenAIRequestHandler,
   HighlightDuplicatedCodeHandler,
@@ -242,6 +243,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     this.messageHandlerRegistry.registerHandler('loadGraphViewState', new LoadGraphViewStateHandler());
     this.messageHandlerRegistry.registerHandler('graphLayoutSummary', new GraphLayoutSummaryHandler());
     this.messageHandlerRegistry.registerHandler('graphEncodingSummary', new GraphEncodingSummaryHandler());
+    this.messageHandlerRegistry.registerHandler('graphGroupingSummary', new GraphGroupingSummaryHandler());
     this.messageHandlerRegistry.registerHandler('startOpenAIRequest', new StartOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('endOpenAIRequest', new EndOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('highlightDuplicatedCode', new HighlightDuplicatedCodeHandler());
@@ -585,7 +587,8 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
         snapshot,
         // Derived from the metric registry rather than stored in the snapshot, so it stays
         // correct for snapshots produced before a metric declared its polarity.
-        metricPolarity: MetricFactory.getMetricPolarities()
+        metricPolarity: MetricFactory.getMetricPolarities(),
+        metricAggregation: MetricFactory.getMetricAggregations()
       });
       output.appendLine(`graphLoaded runId=${snapshot.runId} nodes=${snapshot.nodes.length} edges=${snapshot.edges.length}`);
     } catch (error: any) {
@@ -645,6 +648,10 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
 
     if (previous.layoutMode !== state.layoutMode) {
       output.appendLine(`graphLayoutModeChanged mode=${state.layoutMode ?? 'circular'}`);
+    }
+
+    if (previous.groupingLevel !== state.groupingLevel) {
+      output.appendLine(`graphGroupingLevelChanged level=${state.groupingLevel ?? 0}`);
     }
 
     const targets = this.surfaces.liveSurfaces().filter((surface) => surface !== originSurface);
@@ -747,6 +754,24 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
       `saturation=${Math.round(domain.saturation ?? 0)} ` +
       `bands=${counts['0'] ?? 0}/${counts['1'] ?? 0}/${counts['2'] ?? 0}/${counts['3'] ?? 0} ` +
       `unscored=${summary?.unscoredCount ?? 0}`
+    );
+  }
+
+  /**
+   * Resultado del agrupamiento del grafo (SPEC-008 NFR-4). El webview solo lo manda cuando el
+   * resultado cambia, asi que no se dispara en cada repintado.
+   */
+  public logGraphGroupingSummary(summary: {
+    level?: number;
+    files?: number;
+    groups?: number;
+    internalEdges?: number;
+    droppedEdges?: number;
+  }): void {
+    output.appendLine(
+      `graphGrouped level=${summary?.level ?? 0} files=${summary?.files ?? 0} ` +
+      `groups=${summary?.groups ?? 0} internalEdges=${summary?.internalEdges ?? 0} ` +
+      `droppedEdges=${summary?.droppedEdges ?? 0}`
     );
   }
 

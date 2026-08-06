@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const ObjectTypeMetric: Metric = {
   name: 'objectType',
   polarity: 'neutral',
+  aggregation: 'none',
   description: 'el tipo de objeto predominante en el archivo.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

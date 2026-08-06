@@ -130,10 +130,21 @@ lado = r * sqrt(PI)   ~ 1.772 * r
 - Valor por defecto 0, que preserva el comportamiento actual.
 - La etiqueta muestra el nivel y cuantos grupos produce, para que el usuario vea el efecto antes de soltar.
 
+**El numero del nivel y la direccion del slider no coinciden, y hay que cuidarlo.** El nivel cuenta segmentos desde la raiz (§6.1), asi que un nivel **mas bajo** es el mas grueso: nivel 1 es `app`, nivel 3 es `app/services/orders`. Ordenados de fino a grueso, los estados son:
+
+```
+archivos (0)  →  N segmentos  →  ...  →  2 segmentos  →  1 segmento
+   mas fino                                                mas grueso
+```
+
+El slider debe presentarlos en ese orden para que moverlo en una direccion signifique siempre "mas agrupamiento", igual que el `All` de SPEC-005 se ubico en el extremo inclusivo aunque su valor almacenado sea 0. El valor persistido sigue siendo la cantidad de segmentos; la inversion es solo de presentacion.
+
 Criterios de aceptacion:
 
 - En nivel 0 el grafo es identico al actual.
-- Subir de nivel nunca aumenta la cantidad de nodos.
+- Ningun nivel produce mas nodos que archivos hay.
+- Conservar mas segmentos nunca fusiona grupos: la particion se refina, no se mezcla.
+- Mover el slider hacia el lado "mas agrupamiento" nunca aumenta la cantidad de nodos.
 - El maximo del slider no produce un nivel vacio ni un unico grupo trivial salvo que el workspace realmente sea plano.
 
 ### FR-2 Agrupamiento de nodos
@@ -420,7 +431,7 @@ DoD: se distingue de un vistazo un grupo de un archivo, y el detalle dice que ha
 ## 14. Criterios de Aceptacion (Measurable)
 
 1. Nivel 0 produce un grafo identico al actual.
-2. Subir de nivel nunca aumenta la cantidad de nodos.
+2. Ningun nivel produce mas nodos que archivos hay, y conservar mas segmentos nunca fusiona grupos.
 3. Dos archivos bajo el mismo prefijo caen en el mismo grupo, con distinta profundidad.
 4. `lineCount` de un grupo es la suma; `commentRatio`, el promedio; `nestingDepth`, el maximo.
 5. `objectType` no aparece en ningun grupo.

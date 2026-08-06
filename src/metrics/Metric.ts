@@ -25,10 +25,26 @@ export interface MetricAction {
  */
 export type MetricPolarity = 'higher-is-worse' | 'higher-is-better' | 'neutral';
 
+/**
+ * Como se combina la metrica cuando varios archivos se colapsan en un grupo (SPEC-008 §6.3).
+ *
+ * Requerido a proposito, igual que `polarity`: promediar es correcto para unas metricas y
+ * equivocado para otras, y la diferencia es de tipo. Sumar `commentRatio` da un numero sin
+ * significado; promediar `lineCount` responde "cuanto mide el archivo promedio" en lugar de
+ * "cuanto codigo hay aca", que es lo que uno le pregunta a una carpeta.
+ *
+ * - `sum`     extensiva: escala con la cantidad de codigo (`lineCount`, `ifCount`).
+ * - `average` intensiva: ya viene normalizada (`commentRatio`, `methodCohesion`).
+ * - `max`     de pico: el valor del archivo ya es un maximo (`nestingDepth`).
+ * - `none`    no agregable: no es una magnitud (`objectType` es un codigo de tipo).
+ */
+export type MetricAggregation = 'sum' | 'average' | 'max' | 'none';
+
 export interface Metric {
   name: string;
   description: string;
   polarity: MetricPolarity;
+  aggregation: MetricAggregation;
   hasAction?: boolean;
   action?: MetricAction;
   extract(document: vscode.TextDocument): MetricResult;

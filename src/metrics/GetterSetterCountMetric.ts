@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const GetterSetterCountMetric: Metric = {
   name: 'getterSetterCount',
   polarity: 'higher-is-worse',
+  aggregation: 'sum',
   description: 'el número total de métodos getter y setter en el código.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();

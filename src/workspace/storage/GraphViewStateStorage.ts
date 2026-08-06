@@ -15,6 +15,8 @@ export interface GraphViewState {
   focusDepth?: number;
   /** Graph drawing mode. `semantic` is the experimental View 2.0 (SPEC-006 FR-7). */
   layoutMode?: 'circular' | 'semantic';
+  /** Path segments kept when collapsing files into folders. 0 = one node per file (SPEC-008). */
+  groupingLevel?: number;
   zoom?: number;
   panX?: number;
   panY?: number;
@@ -33,7 +35,8 @@ export class GraphViewStateStorage {
       searchText: '',
       excludeTestFiles: false,
       focusDepth: 1,
-      layoutMode: 'circular'
+      layoutMode: 'circular',
+      groupingLevel: 0
     });
   }
 

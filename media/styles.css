@@ -564,11 +564,17 @@
   display:block;
 }
 
+/* Un nodo puede ser un circulo (archivo) o un cuadrado (grupo). Las reglas de banda, externo y
+   seleccion aplican a los dos por igual: la forma dice que es, no como esta. */
 .graph-node{
   fill:#2c7fb8;
   stroke:#114f75;
   stroke-width:1;
   cursor:pointer;
+}
+
+rect.graph-node{
+  rx:2;
 }
 
 /* ╭──── Bandas de anomalia (SPEC-007 FR-3) ────╮
@@ -656,6 +662,16 @@
 .graph-legend-swatch[data-band="2"]{ background:#ec835a; }
 .graph-legend-swatch[data-band="3"]{ background:#d03b3b; }
 
+.graph-legend-shape-file,
+.graph-legend-shape-group{
+  width:10px;
+  height:10px;
+  display:inline-block;
+  background:#9e9e9e;
+}
+
+.graph-legend-shape-file{ border-radius:50%; }
+
 .graph-legend-size{
   display:inline-flex;
   align-items:center;
@@ -671,6 +687,19 @@
 
 .graph-legend-dot-min{ width:6px; height:6px; }
 .graph-legend-dot-max{ width:14px; height:14px; }
+
+.graph-detail-members{
+  margin:2px 0 6px 0;
+  padding-left:16px;
+  color:#52514e;
+  font-size:.92em;
+}
+
+.graph-detail-members li{
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
 
 .graph-detail-score{
   display:flex;

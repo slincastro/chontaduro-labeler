@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 export const CommentLineCountMetric: Metric = {
   name: 'commentLineCount',
   polarity: 'neutral',
+  aggregation: 'sum',
   description: 'el número total de líneas de comentarios en el código.',
   extract(document: vscode.TextDocument): MetricResult {
     const text = document.getText();
