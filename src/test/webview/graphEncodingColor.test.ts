@@ -273,3 +273,78 @@ suite('Node anomalies Test Suite', () => {
     assert.strictEqual(anomalies.unscoredCount, 0);
   });
 });
+
+suite('Node stacking order Test Suite', () => {
+  const sortNodesForDrawing = (graphEncoding as unknown as {
+    sortNodesForDrawing(
+      nodes: ScoredNode[],
+      bandByNode: Map<string, number>,
+      selectedNodeId?: string
+    ): ScoredNode[];
+  }).sortNodesForDrawing;
+
+  const nodes: ScoredNode[] = [
+    { id: 'calm.py' },
+    { id: 'critical.py' },
+    { id: 'external:requests' },
+    { id: 'drifting.py' },
+    { id: 'off.py' }
+  ];
+  const bands = new Map([
+    ['calm.py', 0],
+    ['drifting.py', 1],
+    ['off.py', 2],
+    ['critical.py', 3]
+  ]);
+
+  function idsInDrawOrder(selectedNodeId?: string): string[] {
+    return sortNodesForDrawing(nodes, bands, selectedNodeId).map((node) => node.id);
+  }
+
+  test('Should draw the calm nodes first and the critical one last', () => {
+    // SVG stacks in document order, so "last" means "on top".
+    assert.deepStrictEqual(idsInDrawOrder(), [
+      'external:requests',
+      'calm.py',
+      'drifting.py',
+      'off.py',
+      'critical.py'
+    ]);
+  });
+
+  test('Should push nodes with no score to the very back', () => {
+    assert.strictEqual(idsInDrawOrder()[0], 'external:requests');
+  });
+
+  test('Should put the selected node on top of everything, critical included', () => {
+    const order = idsInDrawOrder('calm.py');
+
+    assert.strictEqual(order[order.length - 1], 'calm.py');
+    assert.strictEqual(order[order.length - 2], 'critical.py');
+  });
+
+  test('Should be deterministic for nodes sharing a band', () => {
+    const tied: ScoredNode[] = [{ id: 'b.py' }, { id: 'a.py' }, { id: 'c.py' }];
+    const sameBand = new Map([['a.py', 2], ['b.py', 2], ['c.py', 2]]);
+
+    assert.deepStrictEqual(
+      sortNodesForDrawing(tied, sameBand).map((node) => node.id),
+      ['a.py', 'b.py', 'c.py']
+    );
+  });
+
+  test('Should not mutate the array it is given', () => {
+    const original = [...nodes];
+    sortNodesForDrawing(nodes, bands);
+
+    assert.deepStrictEqual(nodes, original);
+  });
+
+  test('Should tolerate an empty list and a missing band map', () => {
+    assert.deepStrictEqual(sortNodesForDrawing([], new Map()), []);
+    assert.strictEqual(
+      sortNodesForDrawing(nodes, undefined as unknown as Map<string, number>).length,
+      nodes.length
+    );
+  });
+});

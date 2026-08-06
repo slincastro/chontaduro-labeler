@@ -1327,13 +1327,15 @@
       filteredGraph.nodes,
       positions,
       radiusByNode,
-      graphState.selectedNodeId
+      { emphasizedNodeId: graphState.selectedNodeId, bandByNode: anomalies.bandByNode }
     );
 
-    // En SVG el orden de documento es el orden de apilado, asi que el nodo seleccionado se dibuja
-    // ultimo para quedar por encima del resto. El sort es estable: los demas conservan su orden.
-    const drawOrder = filteredGraph.nodes.slice().sort((a, b) =>
-      Number(a.id === graphState.selectedNodeId) - Number(b.id === graphState.selectedNodeId));
+    // Los sanos al fondo, los criticos adelante, el seleccionado arriba de todo.
+    const drawOrder = graphEncoding.sortNodesForDrawing(
+      filteredGraph.nodes,
+      anomalies.bandByNode,
+      graphState.selectedNodeId
+    );
 
     for (const node of drawOrder) {
       const pos = positions.get(node.id);

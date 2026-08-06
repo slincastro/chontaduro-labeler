@@ -631,23 +631,38 @@
    * etiqueta se oculta. Ocultar es preferible a superponer: el nodo sigue siendo seleccionable y
    * el panel de detalle da su identidad completa.
    *
-   * El nodo enfatizado —el seleccionado— se coloca primero, con lo que siempre se queda con su
-   * posicion natural y nunca es el que se oculta. Despues van los de mayor grado: si hay que
-   * sacrificar una etiqueta, que sea la de un nodo periferico y no la de un hub.
+   * Prioridad de colocacion, de mayor a menor: el nodo enfatizado —el seleccionado—, despues los
+   * de banda mas critica, despues los de mayor grado. Quien se coloca primero se queda con su
+   * posicion natural y nunca es el que se oculta.
+   *
+   * La banda entra en la prioridad por coherencia con el apilado: no tendria sentido traer al
+   * frente un nodo critico y a la vez descartar su nombre en favor del de uno sano.
+   *
+   * @param options `{ emphasizedNodeId, bandByNode }`
    */
-  function resolveLabelPlacements(nodes, positions, radiusByNode, emphasizedNodeId) {
+  function resolveLabelPlacements(nodes, positions, radiusByNode, options) {
+    const emphasizedNodeId = options?.emphasizedNodeId;
+    const bandByNode = options?.bandByNode;
+
     const placements = new Map();
     const placedBoxes = [];
 
-    const rank = (node) => (node?.id === emphasizedNodeId ? 1 : 0);
+    const emphasisRank = (node) => (node?.id === emphasizedNodeId ? 1 : 0);
+    const bandRank = (node) => bandByNode?.get?.(node?.id) ?? -1;
+    const degreeRank = (node) => (node?.inDegree || 0) + (node?.outDegree || 0);
 
     const ordered = (nodes || []).slice().sort((a, b) => {
-      const emphasisDelta = rank(b) - rank(a);
+      const emphasisDelta = emphasisRank(b) - emphasisRank(a);
       if (emphasisDelta !== 0) {
         return emphasisDelta;
       }
 
-      const degreeDelta = ((b?.inDegree || 0) + (b?.outDegree || 0)) - ((a?.inDegree || 0) + (a?.outDegree || 0));
+      const bandDelta = bandRank(b) - bandRank(a);
+      if (bandDelta !== 0) {
+        return bandDelta;
+      }
+
+      const degreeDelta = degreeRank(b) - degreeRank(a);
       return degreeDelta !== 0 ? degreeDelta : String(a?.id).localeCompare(String(b?.id));
     });
 

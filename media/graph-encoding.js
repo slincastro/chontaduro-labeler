@@ -247,6 +247,36 @@
     return { scoreByNode, bandByNode, bandCounts, unscoredCount };
   }
 
+  /** Orden de apilado de un nodo. Los que no tienen score van al fondo: no dicen nada. */
+  const UNSCORED_STACK_ORDER = -1;
+
+  /**
+   * Orden de dibujo. En SVG el orden de documento es el orden de apilado, asi que esta lista se
+   * recorre de atras hacia adelante: primero lo menos informativo, ultimo lo que debe quedar
+   * arriba de todo.
+   *
+   * Criterio: sin score al fondo, despues banda ascendente —los sanos detras, los criticos
+   * adelante— y el seleccionado siempre al frente. Sin esto, un nodo critico puede quedar tapado
+   * por uno sano justo cuando el color existe para hacerlo notar.
+   */
+  function sortNodesForDrawing(nodes, bandByNode, selectedNodeId) {
+    const stackOrder = (node) => bandByNode?.get?.(node.id) ?? UNSCORED_STACK_ORDER;
+
+    return (nodes || []).slice().sort((a, b) => {
+      const selectionDelta = Number(a.id === selectedNodeId) - Number(b.id === selectedNodeId);
+      if (selectionDelta !== 0) {
+        return selectionDelta;
+      }
+
+      const bandDelta = stackOrder(a) - stackOrder(b);
+      if (bandDelta !== 0) {
+        return bandDelta;
+      }
+
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
+
   function clearEncodingCache() {
     sizingCache = null;
   }
@@ -259,6 +289,7 @@
     bandForScore,
     bandName,
     computeNodeAnomalies,
+    sortNodesForDrawing,
     clearEncodingCache,
     percentile,
     MIN_RADIUS,

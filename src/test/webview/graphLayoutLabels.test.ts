@@ -7,7 +7,7 @@ const graphLayout = require('../../../media/graph-layout') as {
     nodes: LabelNode[],
     positions: Map<string, Point>,
     radiusByNode?: Map<string, number>,
-    emphasizedNodeId?: string
+    options?: { emphasizedNodeId?: string, bandByNode?: Map<string, number> }
   ): Map<string, Placement>;
   estimateLabelWidth(text: string): number;
   LABEL_LINE_HEIGHT: number;
@@ -202,7 +202,7 @@ suite('Label placement Test Suite', () => {
     const positions = new Map(nodes.map((item, index) => [item.id, { x: 100 + index * 4, y: 200 }]));
     const chosen = nodes[0];   // the lowest degree, so without emphasis it would lose
 
-    const placements = resolveLabelPlacements(nodes, positions, new Map(), chosen.id);
+    const placements = resolveLabelPlacements(nodes, positions, new Map(), { emphasizedNodeId: chosen.id });
 
     assert.strictEqual(placements.get(chosen.id)!.visible, true);
     assert.strictEqual(placements.get(chosen.id)!.y, 203);
@@ -229,7 +229,7 @@ suite('Label placement Test Suite', () => {
       [neighbour.id, { x: 100 + (estimateLabelWidth(emphasized.label!) * 1.1), y: 200 }]
     ]);
 
-    const placements = resolveLabelPlacements([emphasized, neighbour], positions, new Map(), emphasized.id);
+    const placements = resolveLabelPlacements([emphasized, neighbour], positions, new Map(), { emphasizedNodeId: emphasized.id });
 
     // The neighbour sits inside the enlarged box but outside the normal one, so it has to move.
     assert.strictEqual(placements.get(emphasized.id)!.y, 203);
@@ -243,7 +243,7 @@ suite('Label placement Test Suite', () => {
       ['b.py', { x: 600, y: 200 }]
     ]);
 
-    const placements = resolveLabelPlacements(nodes, positions, new Map(), 'a.py');
+    const placements = resolveLabelPlacements(nodes, positions, new Map(), { emphasizedNodeId: 'a.py' });
 
     assert.strictEqual(placements.get('a.py')!.emphasized, true);
     assert.strictEqual(placements.get('b.py')!.emphasized, false);
@@ -275,5 +275,38 @@ suite('Label placement Test Suite', () => {
 
     assertNoVisibleOverlap([nodeItem, blocker], blockerPositions, new Map([[nodeItem.id, 20]]));
     assert.strictEqual(resolveLabelPlacements([nodeItem], positions, new Map()).get(nodeItem.id)!.visible, true);
+  });
+
+  test('Should let a critical node claim its label before a healthy hub', () => {
+    // Coherence with the stacking order: bringing a critical node to the front while dropping
+    // its name in favour of a healthy one would be self-defeating.
+    const hub = node('app/services/healthy_hub.py', 30, 30);
+    const critical = node('app/legacy/tangled.py', 1, 0);
+    const positions = new Map([
+      [hub.id, { x: 100, y: 200 }],
+      [critical.id, { x: 104, y: 200 }]
+    ]);
+    const bandByNode = new Map([[hub.id, 0], [critical.id, 3]]);
+
+    const placements = resolveLabelPlacements([hub, critical], positions, new Map(), { bandByNode });
+
+    assert.strictEqual(placements.get(critical.id)!.y, 203, 'the critical node keeps its spot');
+    assert.notStrictEqual(placements.get(hub.id)!.y, 203);
+  });
+
+  test('Should still let the selected node outrank a critical one', () => {
+    const critical = node('app/legacy/tangled.py', 1, 0);
+    const chosen = node('app/domain/order.py', 1, 0);
+    const positions = new Map([
+      [critical.id, { x: 100, y: 200 }],
+      [chosen.id, { x: 104, y: 200 }]
+    ]);
+    const bandByNode = new Map([[critical.id, 3], [chosen.id, 0]]);
+
+    const placements = resolveLabelPlacements(
+      [critical, chosen], positions, new Map(), { emphasizedNodeId: chosen.id, bandByNode });
+
+    assert.strictEqual(placements.get(chosen.id)!.y, 203);
+    assert.notStrictEqual(placements.get(critical.id)!.y, 203);
   });
 });
