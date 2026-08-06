@@ -43,6 +43,7 @@
   let graphPointerPanned = false;
   let lastSemanticLayout = null;
   let lastLoggedLayoutSummary = '';
+  let lastLoggedEncodingSummary = '';
 
   /* ╭────────── Utilidades de UI ──────────╮ */
 
@@ -132,6 +133,22 @@
     if (axisLabels) {
       axisLabels.hidden = !(isSemantic && lastSemanticLayout?.hasAnchors);
     }
+  }
+
+  /** Reparto de bandas, trazado solo cuando cambia (SPEC-007 NFR-5). */
+  function reportEncodingSummary(anomalies) {
+    const counts = anomalies.bandCounts;
+    const signature = `${counts[0]}|${counts[1]}|${counts[2]}|${counts[3]}|${anomalies.unscoredCount}`;
+    if (signature === lastLoggedEncodingSummary) {
+      return;
+    }
+
+    lastLoggedEncodingSummary = signature;
+    send('graphEncodingSummary', {
+      bandCounts: counts,
+      unscoredCount: anomalies.unscoredCount,
+      lineCountDomain: currentNodeSizing().domain
+    });
   }
 
   /**
@@ -899,7 +916,41 @@
   /* Provided by media/graph-filters.js and media/graph-layout.js, loaded before this script. */
   const graphFilters = globalThis.ChontaduroGraphFilters;
   const graphLayout = globalThis.ChontaduroGraphLayout;
+  const graphEncoding = globalThis.ChontaduroGraphEncoding;
   const normalizeLayoutMode = graphLayout.normalizeLayoutMode;
+
+  /** Tamano de cada nodo, sobre el conjunto a nivel de filtro para que enfocar no lo cambie. */
+  function currentNodeSizing() {
+    return graphEncoding.computeNodeSizing(getBaseFilteredGraph().nodes);
+  }
+
+  /**
+   * Referencia de metricas del conjunto a nivel de filtro, memoizada por render: la consumen el
+   * color de los nodos y el panel de detalle, y recalcularla dos veces no aporta nada.
+   */
+  let baselineCache = null;
+
+  function currentBaselines() {
+    const nodes = getBaseFilteredGraph().nodes;
+    const signature = nodes.map((node) => node.id).sort().join('|');
+
+    if (!baselineCache || baselineCache.signature !== signature) {
+      baselineCache = { signature, baselines: graphFilters.computeMetricBaselines(nodes) };
+    }
+
+    return baselineCache.baselines;
+  }
+
+  /** Score y banda de cada nodo visible. */
+  function currentNodeAnomalies() {
+    const baselines = currentBaselines();
+
+    return graphEncoding.computeNodeAnomalies(
+      getBaseFilteredGraph().nodes,
+      (node) => graphFilters.computeNodeDeviations(node, baselines, metricPolarity),
+      graphFilters.deviationValence
+    );
+  }
   const isTestFilePath = graphFilters.isTestFilePath;
   const normalizeFocusDepth = graphFilters.normalizeFocusDepth;
 
@@ -1159,13 +1210,23 @@
     const edgesOut = filteredGraph.edges.filter((edge) => edge.source === node.id);
 
     // Baseline over the filter-level set, never the focused one.
-    const baselines = graphFilters.computeMetricBaselines(getBaseFilteredGraph().nodes);
+    const baselines = currentBaselines();
     const deviations = graphFilters.computeNodeDeviations(node, baselines, metricPolarity);
 
     const sampleSize = deviations.length > 0 ? deviations[0].n : 0;
     const baselineNote = sampleSize < graphFilters.MIN_BASELINE_SAMPLES
       ? `<div class="graph-detail-muted">Not enough files in view to compare against a baseline.</div>`
       : `<div class="graph-detail-muted">Compared against ${escapeHtml(sampleSize)} files in view.</div>`;
+
+    // El numero que el color no puede garantizar por si solo (SPEC-007 FR-6/FR-7).
+    const score = graphEncoding.computeAnomalyScore(deviations, graphFilters.deviationValence);
+    const band = graphEncoding.bandForScore(score);
+    const scoreRow = band === undefined
+      ? '<div class="graph-detail-muted">No baseline to score this file against.</div>'
+      : `<div class="graph-detail-score" data-band="${escapeHtml(band)}">
+           <span class="graph-detail-score-swatch" aria-hidden="true"></span>
+           <span>${escapeHtml(graphEncoding.bandName(band))} · ${escapeHtml(score.toFixed(2))}</span>
+         </div>`;
 
     // The path is deliberately not a field: it is long, it wraps, and the ID already identifies
     // the node. It stays reachable as the ID tooltip and is what Open File uses.
@@ -1174,6 +1235,8 @@
       <div class="graph-detail-degree">Degree ${escapeHtml(node.inDegree + node.outDegree)} · in ${escapeHtml(node.inDegree)} · out ${escapeHtml(node.outDegree)}</div>
       <div class="graph-detail-degree">In view: ${edgesIn.length} in / ${edgesOut.length} out</div>
       ${renderRelationCounts(node.id, filteredGraph)}
+      <div class="graph-detail-section">Anomaly</div>
+      ${scoreRow}
       <div class="graph-detail-section">Metrics vs baseline</div>
       ${baselineNote}
       <div class="graph-metric-rows">${renderDeviationRows(deviations)}</div>
@@ -1253,8 +1316,13 @@
       root.appendChild(line);
     }
 
-    // Las etiquetas se corren en Y para no pisarse; las que no encuentran hueco se omiten.
-    const labelPlacements = graphLayout.resolveLabelPlacements(filteredGraph.nodes, positions);
+    const radiusByNode = currentNodeSizing().radiusByNode;
+    const anomalies = currentNodeAnomalies();
+    reportEncodingSummary(anomalies);
+
+    // Las etiquetas se corren en Y para no pisarse; las que no encuentran hueco se omiten. Su caja
+    // arranca al borde del circulo, asi que dependen del radio ya calculado.
+    const labelPlacements = graphLayout.resolveLabelPlacements(filteredGraph.nodes, positions, radiusByNode);
 
     for (const node of filteredGraph.nodes) {
       const pos = positions.get(node.id);
@@ -1265,9 +1333,20 @@
       const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       circle.setAttribute('cx', String(pos.x));
       circle.setAttribute('cy', String(pos.y));
-      const radius = graphLayout.nodeRadius(node);
+      const radius = radiusByNode.get(node.id) ?? graphEncoding.MIN_RADIUS;
       circle.setAttribute('r', String(radius));
-      circle.setAttribute('class', `graph-node ${node.id.startsWith('external:') || node.id.startsWith('unresolved:') ? 'external' : ''} ${graphState.selectedNodeId === node.id ? 'selected' : ''}`);
+
+      const isExternal = node.id.startsWith('external:') || node.id.startsWith('unresolved:');
+      const isSelected = graphState.selectedNodeId === node.id;
+      circle.setAttribute('class', `graph-node ${isExternal ? 'external' : ''} ${isSelected ? 'selected' : ''}`);
+
+      // La banda se aplica tambien al nodo seleccionado: la seleccion se marca con el borde, no
+      // con el relleno, para no tapar el riesgo justo del nodo que se esta mirando (FR-3).
+      // Los externos no tienen metricas, asi que no tienen banda.
+      const band = anomalies.bandByNode.get(node.id);
+      if (!isExternal && band !== undefined) {
+        circle.setAttribute('data-band', String(band));
+      }
       circle.addEventListener('click', (event) => {
         event.stopPropagation();
         // Dragging from a node pans the canvas; it must not also select the node.
@@ -1479,13 +1558,15 @@
     let maxX = Number.NEGATIVE_INFINITY;
     let maxY = Number.NEGATIVE_INFINITY;
 
+    const radiusByNode = currentNodeSizing().radiusByNode;
+
     for (const node of filteredGraph.nodes) {
       const pos = positions.get(node.id);
       if (!pos) {
         continue;
       }
 
-      const radius = graphLayout.nodeRadius(node);
+      const radius = radiusByNode.get(node.id) ?? graphEncoding.MIN_RADIUS;
       minX = Math.min(minX, pos.x - radius);
       minY = Math.min(minY, pos.y - radius);
       maxX = Math.max(maxX, pos.x + radius);
@@ -1706,6 +1787,9 @@
       case 'workspaceGraphLoaded':
         graphSnapshot = msg.snapshot;
         metricPolarity = msg.metricPolarity || {};
+        baselineCache = null;
+        lastLoggedEncodingSummary = '';
+        graphEncoding.clearEncodingCache();
         populateMetricFilterOptions();
         applyControlsFromGraphState();
         pruneSelection();

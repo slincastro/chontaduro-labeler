@@ -586,12 +586,15 @@
   const LABEL_BASELINE_SHIFT = 3;
 
   /**
-   * Radio del nodo segun su grado. Vive aca para que el dibujo y el calculo de etiquetas usen la
-   * misma formula: estaba duplicada entre renderGraph y fitGraphToScreen.
+   * Radio a asumir cuando el llamador no aporta uno. El radio real lo decide graph-encoding a
+   * partir de `lineCount` (SPEC-007 FR-1); aca solo se necesita para reservar la caja de la
+   * etiqueta, que arranca al borde del circulo.
    */
-  function nodeRadius(node) {
-    const degree = (node?.inDegree || 0) + (node?.outDegree || 0);
-    return Math.max(6, Math.min(20, 6 + (degree * 0.8)));
+  const FALLBACK_RADIUS = 6;
+
+  function radiusOf(nodeId, radiusByNode) {
+    const radius = radiusByNode?.get?.(nodeId);
+    return Number.isFinite(radius) ? radius : FALLBACK_RADIUS;
   }
 
   function estimateLabelWidth(text) {
@@ -624,7 +627,7 @@
    * Los nodos de mayor grado se colocan primero: si hay que sacrificar una etiqueta, que sea la de
    * un nodo periferico y no la de un hub.
    */
-  function resolveLabelPlacements(nodes, positions) {
+  function resolveLabelPlacements(nodes, positions, radiusByNode) {
     const placements = new Map();
     const placedBoxes = [];
 
@@ -639,7 +642,7 @@
         continue;
       }
 
-      const left = point.x + nodeRadius(node) + LABEL_GAP;
+      const left = point.x + radiusOf(node.id, radiusByNode) + LABEL_GAP;
       const right = left + estimateLabelWidth(node.label || node.id);
       const baseY = point.y + LABEL_BASELINE_SHIFT;
 
@@ -696,7 +699,6 @@
     resolveOverlaps,
     resolveLabelPlacements,
     estimateLabelWidth,
-    nodeRadius,
     drawableBox,
     normalizeLayoutMode,
     clearLayoutCache,

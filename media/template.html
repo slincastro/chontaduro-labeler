@@ -104,6 +104,21 @@
             <span class="graph-axis-label graph-axis-bottom">External</span>
           </div>
         </div>
+
+        <div class="graph-legend" id="graphLegend">
+          <div class="graph-legend-group">
+            <span class="graph-legend-title">Size</span>
+            <span class="graph-legend-size" aria-hidden="true"><i class="graph-legend-dot-min"></i><i class="graph-legend-dot-max"></i></span>
+            <span class="graph-legend-text">lines of code</span>
+          </div>
+          <div class="graph-legend-group">
+            <span class="graph-legend-title">Colour</span>
+            <span class="graph-legend-item"><i class="graph-legend-swatch" data-band="0"></i>Within the norm</span>
+            <span class="graph-legend-item"><i class="graph-legend-swatch" data-band="1"></i>Drifting</span>
+            <span class="graph-legend-item"><i class="graph-legend-swatch" data-band="2"></i>Off the norm</span>
+            <span class="graph-legend-item"><i class="graph-legend-swatch" data-band="3"></i>Far off the norm</span>
+          </div>
+        </div>
       </div>
 
       <aside class="graph-details" id="graphDetails">
@@ -154,6 +169,7 @@
 
   <script src="{{graphFiltersUri}}" nonce="{{nonce}}"></script>
   <script src="{{graphLayoutUri}}" nonce="{{nonce}}"></script>
+  <script src="{{graphEncodingUri}}" nonce="{{nonce}}"></script>
   <script src="{{jsUri}}" nonce="{{nonce}}"></script>
 </body>
 </html>

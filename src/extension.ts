@@ -27,6 +27,7 @@ import {
   SaveGraphViewStateHandler,
   LoadGraphViewStateHandler,
   GraphLayoutSummaryHandler,
+  GraphEncodingSummaryHandler,
   StartOpenAIRequestHandler,
   EndOpenAIRequestHandler,
   HighlightDuplicatedCodeHandler,
@@ -240,6 +241,7 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
     this.messageHandlerRegistry.registerHandler('saveGraphViewState', new SaveGraphViewStateHandler());
     this.messageHandlerRegistry.registerHandler('loadGraphViewState', new LoadGraphViewStateHandler());
     this.messageHandlerRegistry.registerHandler('graphLayoutSummary', new GraphLayoutSummaryHandler());
+    this.messageHandlerRegistry.registerHandler('graphEncodingSummary', new GraphEncodingSummaryHandler());
     this.messageHandlerRegistry.registerHandler('startOpenAIRequest', new StartOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('endOpenAIRequest', new EndOpenAIRequestHandler());
     this.messageHandlerRegistry.registerHandler('highlightDuplicatedCode', new HighlightDuplicatedCodeHandler());
@@ -725,6 +727,26 @@ export class LineCountViewProvider implements vscode.WebviewViewProvider, ILineC
       `graphLayoutAnchors entrypoint=${counts.entrypoint ?? 0} persistence=${counts.persistence ?? 0} ` +
       `messaging=${counts.messaging ?? 0} external=${counts.external ?? 0} ` +
       `unclassified=${summary.unclassifiedCount ?? 0}`
+    );
+  }
+
+  /**
+   * Reparto de bandas de anomalia y dominio de tamano (SPEC-007 NFR-5). El webview solo lo manda
+   * cuando el reparto cambia, asi que no se dispara en cada repintado.
+   */
+  public logGraphEncodingSummary(summary: {
+    bandCounts?: Record<string, number>;
+    unscoredCount?: number;
+    lineCountDomain?: { min?: number; max?: number; saturation?: number };
+  }): void {
+    const counts = summary?.bandCounts ?? {};
+    const domain = summary?.lineCountDomain ?? {};
+
+    output.appendLine(
+      `graphNodeEncoding lineCount=${domain.min ?? 0}..${domain.max ?? 0} ` +
+      `saturation=${Math.round(domain.saturation ?? 0)} ` +
+      `bands=${counts['0'] ?? 0}/${counts['1'] ?? 0}/${counts['2'] ?? 0}/${counts['3'] ?? 0} ` +
+      `unscored=${summary?.unscoredCount ?? 0}`
     );
   }
 

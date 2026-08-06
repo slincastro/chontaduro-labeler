@@ -3,32 +3,32 @@ import * as assert from 'assert';
 // Plain JS module shared with the webview; required rather than imported because it is not
 // part of the TypeScript program.
 const graphLayout = require('../../../media/graph-layout') as {
-  resolveLabelPlacements(nodes: LabelNode[], positions: Map<string, Point>): Map<string, Placement>;
+  resolveLabelPlacements(
+    nodes: LabelNode[],
+    positions: Map<string, Point>,
+    radiusByNode?: Map<string, number>
+  ): Map<string, Placement>;
   estimateLabelWidth(text: string): number;
-  nodeRadius(node: { inDegree?: number, outDegree?: number }): number;
   LABEL_LINE_HEIGHT: number;
   LABEL_MAX_OFFSET: number;
 };
+
+/** Radius the placer assumes when the caller supplies none. */
+const FALLBACK_RADIUS = 6;
 
 interface LabelNode { id: string; label?: string; inDegree?: number; outDegree?: number; }
 interface Point { x: number; y: number; }
 interface Placement { y: number; visible: boolean; }
 
-const {
-  resolveLabelPlacements,
-  estimateLabelWidth,
-  nodeRadius,
-  LABEL_LINE_HEIGHT,
-  LABEL_MAX_OFFSET
-} = graphLayout;
+const { resolveLabelPlacements, estimateLabelWidth, LABEL_LINE_HEIGHT, LABEL_MAX_OFFSET } = graphLayout;
 
 function node(id: string, inDegree = 0, outDegree = 0): LabelNode {
   return { id, label: id, inDegree, outDegree };
 }
 
 /** The box a label occupies, mirroring what the placer reserves. */
-function labelBox(nodeItem: LabelNode, point: Point, placement: Placement) {
-  const left = point.x + nodeRadius(nodeItem) + 2;
+function labelBox(nodeItem: LabelNode, point: Point, placement: Placement, radius = FALLBACK_RADIUS) {
+  const left = point.x + radius + 2;
   return {
     left,
     right: left + estimateLabelWidth(nodeItem.label || nodeItem.id),
@@ -41,11 +41,23 @@ function overlaps(a: ReturnType<typeof labelBox>, b: ReturnType<typeof labelBox>
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
-function assertNoVisibleOverlap(nodes: LabelNode[], positions: Map<string, Point>) {
-  const placements = resolveLabelPlacements(nodes, positions);
+function assertNoVisibleOverlap(
+  nodes: LabelNode[],
+  positions: Map<string, Point>,
+  radiusByNode?: Map<string, number>
+) {
+  const placements = resolveLabelPlacements(nodes, positions, radiusByNode);
   const visible = nodes
     .filter((item) => placements.get(item.id)?.visible)
-    .map((item) => ({ item, box: labelBox(item, positions.get(item.id)!, placements.get(item.id)!) }));
+    .map((item) => ({
+      item,
+      box: labelBox(
+        item,
+        positions.get(item.id)!,
+        placements.get(item.id)!,
+        radiusByNode?.get(item.id) ?? FALLBACK_RADIUS
+      )
+    }));
 
   for (let i = 0; i < visible.length; i++) {
     for (let j = i + 1; j < visible.length; j++) {
@@ -58,18 +70,6 @@ function assertNoVisibleOverlap(nodes: LabelNode[], positions: Map<string, Point
 
   return { placements, visibleCount: visible.length };
 }
-
-suite('Node radius Test Suite', () => {
-  test('Should grow with degree between the documented bounds', () => {
-    assert.strictEqual(nodeRadius({ inDegree: 0, outDegree: 0 }), 6);
-    assert.strictEqual(nodeRadius({ inDegree: 2, outDegree: 3 }), 10);
-    assert.strictEqual(nodeRadius({ inDegree: 50, outDegree: 50 }), 20);
-  });
-
-  test('Should tolerate a node with no degree fields', () => {
-    assert.strictEqual(nodeRadius({}), 6);
-  });
-});
 
 suite('Label width estimate Test Suite', () => {
   test('Should grow with the text length', () => {
@@ -194,7 +194,7 @@ suite('Label placement Test Suite', () => {
     assert.strictEqual(resolveLabelPlacements([], new Map()).size, 0);
   });
 
-  test('Should account for the node radius when reserving the label box', () => {
+  test('Should account for the supplied node radius when reserving the label box', () => {
     // A big node pushes its own label further right, which changes who it can collide with.
     const big = node('app/services/hub.py', 20, 20);
     const small = node('app/domain/leaf.py');
@@ -202,7 +202,23 @@ suite('Label placement Test Suite', () => {
       [big.id, { x: 100, y: 200 }],
       [small.id, { x: 100, y: 200 }]
     ]);
+    const radii = new Map([[big.id, 20], [small.id, 6]]);
 
-    assertNoVisibleOverlap([big, small], positions);
+    assertNoVisibleOverlap([big, small], positions, radii);
+  });
+
+  test('Should shift the label box right when the node is bigger', () => {
+    const nodeItem = node('app/services/hub.py');
+    const positions = new Map([[nodeItem.id, { x: 100, y: 200 }]]);
+
+    // A wide node and a narrow one at the same spot: only the wide one clears the blocker.
+    const blocker = node('blocker.py');
+    const blockerPositions = new Map([
+      [nodeItem.id, { x: 100, y: 200 }],
+      [blocker.id, { x: 0, y: 200 }]
+    ]);
+
+    assertNoVisibleOverlap([nodeItem, blocker], blockerPositions, new Map([[nodeItem.id, 20]]));
+    assert.strictEqual(resolveLabelPlacements([nodeItem], positions, new Map()).get(nodeItem.id)!.visible, true);
   });
 });
