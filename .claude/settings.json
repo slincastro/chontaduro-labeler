@@ -7,7 +7,15 @@
       "Bash(node --check media/graph-grouping.js)",
       "Bash(perl -0pi -e \"s/  edges: Array<\\\\{ source: string, target: string, relationType: string, weight: number \\\\}>;/  edges: Array<{ id: string, source: string, target: string, relationType: string, weight: number }>;/\" src/test/webview/graphGrouping.test.ts)",
       "Bash(grep -E \"Test Suite$|passing|failing|AssertionError|^  [0-9]+\\\\\\) [A-Z]\")",
-      "Bash(node -e ' *)"
+      "Bash(node -e ' *)",
+      "Bash(node -e \"const p=require\\('./package.json'\\);console.log\\(JSON.stringify\\({dep:p.dependencies,dev:Object.keys\\(p.devDependencies||{}\\)},null,1\\)\\)\")",
+      "Bash(node scripts/validate_palette.js --help)",
+      "Bash(node /private/tmp/claude-501/bundled-skills/2.1.220/a1277f711ec1a140c107e8f3ee9a078a/dataviz/scripts/validate_palette.js '#d3e4f8,#86b6ef,#3987e5,#1c5cab' --ordinal --mode light --surface '#fbfbfb')",
+      "Bash(node /private/tmp/claude-501/bundled-skills/2.1.220/a1277f711ec1a140c107e8f3ee9a078a/dataviz/scripts/validate_palette.js '#e34948,#3987e5' --mode light --surface '#fbfbfb')",
+      "Bash(perl -pi -e ' *)",
+      "Bash(sort -t: -k2 -u)",
+      "Bash(perl -pi -e 's/SPEC-009-A/SPEC-009-B/g; s/\\\\bA\\\\.\\([1-6]\\)\\\\b/B.$1/g;' spec009B-impact-dimension.md)",
+      "Bash(perl -pi -e 's/\\\\Qspec009A-stewardship-dimension.md\\\\E/spec009A-behavioral-dimension.md/g' *.md)"
     ]
   }
 }
