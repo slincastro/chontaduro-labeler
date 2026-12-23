@@ -3,7 +3,7 @@
   "displayName": "chontaduro-labeler",
   "publisher": "slincastro",
   "description": "Extension to count lines of the active file and display it in a custom sidebar view",
-  "version": "0.0.7",
+  "version": "0.1.0",
   "icon": "media/chontaduro.png",
   "engines": {
     "vscode": "^1.80.0"
@@ -134,7 +134,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "postcompile": "cpx \"media/**/*\" out/media",
-    "watch":   "npm-run-all -p \"tsc -watch -p ./\" \"cpx \\\"media/**/*\\\" out/media -w\"",
+    "watch": "npm-run-all -p \"tsc -watch -p ./\" \"cpx \\\"media/**/*\\\" out/media -w\"",
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
     "test": "vscode-test"
